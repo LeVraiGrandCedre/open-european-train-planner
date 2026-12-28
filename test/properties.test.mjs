@@ -388,3 +388,26 @@ test('plan de gare : une position se pose au bon endroit, distances et angles co
   const r = deg * Math.PI / 180, geo = [51.5, -0.13, Math.cos(r), -Math.sin(r), Math.sin(r), Math.cos(r), 40, 90].join(' '), p = [51.5 + north / 110574, -0.13 + east / (111320 * Math.cos(51.5 * Math.PI / 180))], q = onPlan(geo, p);
   assert.ok(Math.abs(Math.hypot(q[0] - 40, q[1] - 90) - Math.hypot(east, north)) < 0.01); assert.equal(onPlan(undefined, p), null); assert.equal(onPlan('1 2 3', p), null);
 }), 300));
+// ================================================= acheter, repères
+import { spotNotes } from '../src/notify.js';
+test('acheter : un vendeur par suite de trains, la Suisse aux CFF, la Grande-Bretagne chez ScotRail, jamais de lien douteux', () => {
+  const T = (o) => ({ mode: 'train', from: 'A', to: 'B', start: '2027-01-05T10:02+01:00', ...o });
+  const b = calc.toBuy([T({ operator: 'SBB', uic: '8501120', uicTo: '8507000', to: 'Bern' }), { mode: 'walk' }, { mode: 'metro', operator: 'M1' }, T({ operator: 'BLS', uic: '8507000', uicTo: '8503000', to: 'Zürich HB' }), T({ operator: 'SNCF VOYAGEURS', line: 'TGV Lyria 9765', to: 'Paris' }), T({ operator: 'Avanti West Coast', crs: 'EUS', crsTo: 'GLC' }), T({ operator: 'LNER', crs: 'GLC', crsTo: 'EDB' }), T({ operator: 'Caledonian Sleeper', crs: 'EUS', crsTo: 'FTW' }), T({ operator: 'Inconnu', url: 'javascript:alert(1)' }), T({ operator: 'Petit train', url: 'https://petit.example' })]);
+  assert.deepEqual(b.map((x) => x.shop?.name || null), ['CFF', 'TGV Lyria', 'ScotRail', 'Caledonian Sleeper', null, 'Petit train']);
+  assert.equal(b[0].to, 'Zürich HB'); const u = new URL(b[0].shop.url); assert.deepEqual(JSON.parse(u.searchParams.get('stops')).map((x) => x.value), ['8501120', '8503000']); assert.equal(u.searchParams.get('time'), '"10:02"'); assert.deepEqual(calc.toBuy(undefined), []);
+});
+const north = { line: Array.from({ length: 21 }, (_, n) => [50 + (n * 100) / 20 / 111.195, 6]) };
+test('repères : annoncés une fois, dans les 5 min, du bon côté, et seulement à qui les a cochés', () => check(fc.property(fc.double({ min: 50.12, max: 50.85, noNaN: true }), fc.boolean(), fc.subarray(['owner', 'partner']), fc.integer({ min: 0, max: 60 }), (lat, east, who, late) => {
+  const i = { ...ride_('2027-01-10T12:00+01:00', '2027-01-10T13:00+01:00'), path: [north.line[0], north.line.at(-1)], spots: [{ id: 'a', n: 'Tour', p: [lat, 6 + (east ? 0.03 : -0.03)], who }] }, sent = new Map();
+  for (let t = +new Date(i.start) - 9 * MIN; t < +new Date(i.stop) + 90 * MIN; t += MIN) for (const m of spotNotes(i, { depDelay: late, arrDelay: late }, north, t)) if (!sent.has(m.key + m.only)) sent.set(m.key + m.only, { t, ...m });
+  assert.deepEqual([...sent.values()].map((m) => m.only).sort(), [...who].sort()); const at = calc.spotsAlong(i, north, late, late)[0].at;
+  for (const m of sent.values()) { assert.equal(m.title, `Tour, à ${east ? 'droite' : 'gauche'}`); assert.ok(at - m.t > 0 && at - m.t <= 5 * MIN); }
+}), 300));
+test('repères : import KML, GPX, GeoJSON et texte ; le reste est ignoré', () => {
+  const one = [{ n: 'Ben & Nevis', p: [56.797, -5.004] }];
+  assert.deepEqual(calc.readSpots('<kml><Placemark><name><![CDATA[Ben & Nevis]]></name><Point><coordinates> -5.004,56.797,0</coordinates></Point></Placemark><Placemark><name>Ligne</name><LineString/></Placemark></kml>'), one);
+  assert.deepEqual(calc.readSpots('<gpx><wpt lat="56.797" lon="-5.004"><name>Ben &amp; Nevis</name></wpt></gpx>'), one);
+  assert.deepEqual(calc.readSpots(JSON.stringify({ features: [{ geometry: { type: 'Point', coordinates: [-5.004, 56.797] }, properties: { name: 'Ben & Nevis' } }, { geometry: null }] })), one);
+  assert.deepEqual(calc.readSpots('Ben & Nevis, 56.797, -5.004\nn’importe quoi\nFaux, 156, 3\nBen & Nevis; 56.797; -5.004'), one);
+  check(fc.property(fc.string(), (s) => { for (const x of calc.readSpots(s)) assert.ok(x.n && x.p.every(Number.isFinite)); }), 500);
+});

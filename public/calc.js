@@ -292,3 +292,55 @@ export function weatherPlaces(items, geo, d) {
   return out.slice(-4);
 }
 export const spot = ([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`;
+
+// ---- acheter : la compagnie vend sans frais d'intermédiaire. Les prix ne sont pas comparés. { name, url, note }
+const SHOPS = [
+  [/eurostar/i, 'Eurostar', 'https://www.eurostar.com/'], [/caledonian/i, 'Caledonian Sleeper', 'https://www.sleeper.scot/'], [/lyria/i, 'TGV Lyria', 'https://www.tgv-lyria.com/'],
+  [/flix/i, 'FlixBus', 'https://www.flixbus.com/'], [/blablacar/i, 'BlaBlaCar Bus', 'https://www.blablacar.fr/bus'], [/national express/i, 'National Express', 'https://www.nationalexpress.com/'], [/megabus/i, 'megabus', 'https://uk.megabus.com/'],
+  [/ouigo es/i, 'Ouigo España', 'https://www.ouigo.com/es/'], [/iryo/i, 'iryo', 'https://iryo.eu/'], [/renfe/i, 'Renfe', 'https://www.renfe.com/'],
+  [/trenitalia|frecciarossa/i, 'Trenitalia', 'https://www.trenitalia.com/'], [/italo/i, 'Italo', 'https://www.italotreno.com/'],
+  [/sncf|ouigo|tgv|\bter\b|intercit[ée]s/i, 'SNCF Connect', 'https://www.sncf-connect.com/'],
+  [/european sleeper/i, 'European Sleeper', 'https://www.europeansleeper.eu/'], [/regiojet/i, 'RegioJet', 'https://regiojet.com/'], [/öbb|österreichische|nightjet/i, 'ÖBB', 'https://shop.oebbtickets.at/'], [/westbahn/i, 'WESTbahn', 'https://westbahn.at/'],
+  [/české dráhy|\bčd\b|ceske drahy/i, 'ČD', 'https://www.cd.cz/'], [/deutsche bahn|\bdb\b|db fernverkehr|db regio/i, 'DB', 'https://www.bahn.de/'], [/sncb|nmbs/i, 'SNCB', 'https://www.belgiantrain.be/'], [/^ns\b|nederlandse spoorwegen/i, 'NS', 'https://www.ns.nl/'],
+  [/pkp/i, 'PKP Intercity', 'https://www.intercity.pl/'], [/^sj\b|^sj ab/i, 'SJ', 'https://www.sj.se/'], [/^vr\b/i, 'VR', 'https://www.vr.fi/'], [/^vy\b|^sj nord|go-ahead nordic/i, 'Entur', 'https://entur.no/'], [/dsb/i, 'DSB', 'https://www.dsb.dk/'],
+];
+export function shopOf(l) {
+  const name = `${l.operator || ''} ${l.line || ''}`, known = SHOPS.find(([re]) => re.test(name));
+  // Un train intérieur suit le pays, pas le nom : les CFF vendent toute la Suisse, ScotRail toute la Grande-Bretagne.
+  if (l.uic && l.uicTo) return { name: 'CFF', url: `https://www.sbb.ch/fr?stops=${encodeURIComponent(JSON.stringify([{ value: l.uic, type: 'ID', label: l.from }, { value: l.uicTo, type: 'ID', label: l.to }]))}&date=${encodeURIComponent(`"${l.start.slice(0, 10)}"`)}&time=${encodeURIComponent(`"${l.start.slice(11, 16)}"`)}`, note: 'Regarde les billets dégriffés' };
+  if (l.crs && l.crsTo && l.mode === 'train' && !/caledonian/i.test(name)) return { name: 'ScotRail', url: 'https://www.scotrail.co.uk/', note: 'Toute la Grande-Bretagne, billets fractionnés compris' };
+  if (known) return { name: known[1], url: known[2], note: '' };
+  return /^https?:\/\/[\w.-]+/.test(l.url || '') ? { name: l.operator || 'Site de la compagnie', url: l.url, note: '' } : null;
+}
+// Un billet par vendeur et par suite de trains : [{ shop, from, to, start }]. Métros, trams et bus de ville à part.
+export function toBuy(legs) {
+  const out = [];
+  for (const l of (legs || []).filter((x) => x.mode === 'train' || x.mode === 'coach')) {
+    const last = out.at(-1), shop = shopOf(l);
+    if (last && shop && last.shop?.name === shop.name) { last.legs.push(l); last.to = l.to; continue; }
+    out.push({ shop, from: l.from, to: l.to, start: l.start, legs: [l] });
+  }
+  return out.map(({ legs: all, ...x }) => (all.length > 1 && all[0].uic && x.shop ? { ...x, shop: shopOf({ ...all[0], to: x.to, uicTo: all.at(-1).uicTo }) } : x));
+}
+
+// ---- repères le long d'un train, choisis par le voyageur : { id, n: nom, p: [lat, lon], who: [à qui l'annoncer] }
+export function sideOf(line, cum, km, p) {
+  const a = pointAt(line, cum, Math.max(0, km - 0.6)), b = pointAt(line, cum, Math.min(cum.at(-1), km + 0.6)), kx = Math.cos((a[0] * Math.PI) / 180);
+  return (b[1] - a[1]) * kx * (p[0] - a[0]) - (b[0] - a[0]) * (p[1] - a[1]) * kx > 0 ? 'gauche' : 'droite';
+}
+// Où, quand et de quel côté : dans l'ordre du trajet. wide : le lieu entoure le train.
+export function spotsAlong(item, track, dep = 0, arr = 0) {
+  if (!track?.line || !item.stop) return (item.spots || []).map((s) => ({ ...s, at: null, side: null }));
+  const ride = timeline(item, track, dep, arr);
+  return (item.spots || []).map((s) => { const { km, off } = project(track.line, ride.cum, s.p); return { ...s, km, off, at: timeAt(ride.marks, km), side: s.wide || off < 0.05 ? null : sideOf(track.line, ride.cum, km, s.p) }; }).sort((a, b) => a.km - b.km);
+}
+// Liste importée : KML (Google My Maps), GPX, GeoJSON, ou une ligne « Nom, latitude, longitude ».
+export function readSpots(text) {
+  const out = [], t = String(text || ''), un = (s) => s.replace(/<!\[CDATA\[|\]\]>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&(#39|apos);/g, '’').trim();
+  const add = (n, la, lo) => { const p = [Number(la), Number(lo)], name = un(String(n || '')).replace(/\s+/g, ' ').slice(0, 60); if (name && la !== '' && lo !== '' && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180 && out.length < 200 && !out.some((x) => x.n === name && x.p[0] === p[0])) out.push({ n: name, p: p.map((x) => Math.round(x * 1e5) / 1e5) }); };
+  if (/<Placemark[\s>]/.test(t)) for (const m of t.split(/<Placemark[\s>]/).slice(1)) { const c = m.match(/<Point>[\s\S]*?<coordinates>\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)/); if (c) add(m.match(/<name>([\s\S]*?)<\/name>/)?.[1], c[2], c[1]); }
+  else if (/<wpt[\s>]/.test(t)) for (const m of t.split(/<wpt[\s>]/).slice(1)) add(m.match(/<name>([\s\S]*?)<\/name>/)?.[1], m.match(/lat="(-?[\d.]+)"/)?.[1] ?? '', m.match(/lon="(-?[\d.]+)"/)?.[1] ?? '');
+  else if (/^\s*[{[]/.test(t)) { let d = null; try { d = JSON.parse(t); } catch {} for (const f of d?.features || []) if (f?.geometry?.type === 'Point') add(f.properties?.name || f.properties?.title, f.geometry.coordinates[1], f.geometry.coordinates[0]); }
+  else for (const l of t.split(/\r?\n/)) { const m = l.match(/^\s*"?(.+?)"?\s*[,;\t]\s*(-?\d{1,2}(?:\.\d+)?)\s*[,;\t]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/); if (m) add(m[1], m[2], m[3]); }
+  return out;
+}

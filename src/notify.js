@@ -5,7 +5,7 @@ import { liveFor, formations } from './live.js';
 import { places, sameTrain, legsLive, trackOf, transfer, leaveBy } from './routes.js';
 import { weather, skyAt } from './weather.js';
 import { fastOf, eurostar } from './highspeed.js';
-import { spot, resState, legLate, gates, hm, rideText, city, zoneGap, carbon, chf } from '../public/calc.js';
+import { spot, resState, legLate, gates, hm, rideText, city, zoneGap, carbon, chf, spotsAlong } from '../public/calc.js';
 import { send } from './push.js';
 import { spend } from './budget.js';
 import { agent, setSite } from './config.js';
@@ -237,6 +237,12 @@ export function eve(items, now) {
   return now >= at && now < at + 8 * MIN ? { key: `${first.day}:veille`, title: `Demain ${clock(first.start)}`, body: first.title, pass: items.some((i) => i.day === first.day && (i.info || []).some((x) => /\bpass\b/i.test(x))) } : null;
 }
 
+// Repères choisis par chacun : annoncés 5 min avant de passer devant, à ceux qui les ont cochés. Fonction pure.
+export function spotNotes(item, live, track, now) {
+  if (!item.spots?.length || !track?.line || !item.stop || (sure(live) && live.cancelled)) return [];
+  const { dep, arr } = lateOf(live); if (now < +new Date(item.start) + dep * MIN) return [];
+  return spotsAlong(item, track, dep, arr).filter((s) => s.off < 25 && s.at > now && s.at - now <= 5 * MIN).flatMap((s) => (s.who || []).map((only) => ({ key: `${item.id}:lieu:${s.id}`, only, title: s.side ? `${s.n}, à ${s.side}` : s.n, body: `Dans ${Math.max(1, Math.round((s.at - now) / MIN))} min${s.side ? ', dans le sens de la marche' : ''}` })));
+}
 // Arrivée dans une ville : l'heure d'ici, le temps qu'il fait, la monnaie, et la suite. Au bout du voyage : le bilan. Fonction pure.
 const GLYPH = [[/thunder/, 'orage'], [/snow|sleet/, 'neige'], [/rain/, 'pluie'], [/fog/, 'brouillard'], [/clearsky|fair/, 'ciel clair'], [/partly/, 'éclaircies'], [/cloudy/, 'nuages']];
 export const skyWord = (code) => GLYPH.find(([r]) => r.test(code || ''))?.[1] || '';
@@ -325,6 +331,7 @@ async function pass(env, t, trip, subs, now, who = 'owner') {
     const { out, state } = plan(item, next, live, JSON.parse(before || 'null'), now, { prev, prevLive: await seen(prev), nextLive: await seen(next), direct: direct(prev, item), directNext: direct(item, next), leave: !!bases[item.id]?.go });
     if (item.type === 'train' && item.stop && now >= start) {
       const tracks = (await getJson(env, kk(t, 'tracks'))) || {};
+      out.push(...spotNotes(item, live, tracks[item.id], now));
       if (now > stop && now < stop + 180 * MIN) {
         const trains = list.filter((i) => i.type === 'train' && i.stop).map((i) => ({ item: i, ...carbon(i, tracks[i.id]) })), hi = welcome(item, next, live, now, { trains: trains.every((x) => x.km) ? trains : [] });
         if (hi) out.push(welcome(item, next, live, now, { sky: item.path && (await skyAt(env, item.path.at(-1).slice(0, 2).join(), now).catch(() => null)), fx: await getJson(env, 'fx:live'), trains: trains.every((x) => x.km) ? trains : [] }));

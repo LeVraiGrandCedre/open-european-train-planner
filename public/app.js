@@ -1,7 +1,7 @@
 import { unzip } from '/zip.js';
 import * as carte from '/map.js';
 import { plan, gareOf } from '/gare.js';
-import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, carbon, resState, legLate, weatherPlaces, spot, gates, leaveState, rideText, speedOf, topSpeed, shotAt, onLine, passing, oncomingSide } from '/calc.js';
+import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, carbon, resState, legLate, weatherPlaces, spot, gates, leaveState, rideText, speedOf, topSpeed, shotAt, onLine, passing, oncomingSide, toBuy, spotsAlong, readSpots } from '/calc.js';
 
 const $ = (s) => document.querySelector(s);
 const main = $('#main');
@@ -40,6 +40,7 @@ const ICONS = {
   day: 'M5 5h14v15H5ZM5 10h14M9 3v4M15 3v4', map: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2ZM9 4v14M15 6v14',
   today: 'M6 4v16M6 6.500h.01M6 12h.01M6 17.500h.01M10.500 6.500H20M10.500 12H17M10.500 17.500H20',
   sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400', part: 'M8 7.500a3.500 3.500 0 0 1 6.300-1M8.500 2v1.500M3.500 7.500H5M4.600 3.600l1 1M8 20h9a4 4 0 0 0 .6-7.950A5.500 5.500 0 0 0 7 13.200 3.450 3.450 0 0 0 8 20Z', cloud: 'M7 19h10a4.500 4.500 0 0 0 .7-8.950A6 6 0 0 0 6 11.200 3.950 3.950 0 0 0 7 19Z', rain: 'M7 15h10a4 4 0 0 0 .6-7.950A5.500 5.500 0 0 0 6.500 8 3.550 3.550 0 0 0 7 15ZM8 18l-1 3M12.500 18l-1 3M17 18l-1 3', snow: 'M7 15h10a4 4 0 0 0 .6-7.950A5.500 5.500 0 0 0 6.500 8 3.550 3.550 0 0 0 7 15ZM8 19h.01M12 21h.01M16 19h.01', fog: 'M7 12h10a4 4 0 0 0 .3-7.950A5.500 5.500 0 0 0 6.500 5.200 3.450 3.450 0 0 0 7 12ZM4 16h16M6 20h12', storm: 'M7 14h10a4 4 0 0 0 .6-7.950A5.500 5.500 0 0 0 6.500 7 3.550 3.550 0 0 0 7 14ZM12.500 14l-2.500 4h4l-2.500 4',
+  eye: 'M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12ZM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5Z', belloff: 'M6 16V11a6 6 0 0 1 9-5.200M18 11v5l2 2H7M10 21h4M4 4l16 16',
   wallet: 'M4 7.500A2.500 2.500 0 0 1 6.500 5H17v3M4 7.500V17a2 2 0 0 0 2 2h14V8H4.500M16.500 13.500h.01', prev: 'M15 5l-7 7 7 7',
   more: 'M5 12h.01M12 12h.01M19 12h.01', ok: 'M5 12.500l4.500 4.500L19 7.500', copy: 'M9 9h11v11H9ZM5 15H4V4h11v1',
   out: 'M8 16 17 7M9 7h8v8', next: 'M9 5l7 7-7 7', arrow: 'M12 20V5M5.500 11.500 12 5l6.500 6.500', me: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v3M12 19v3M2 12h3M19 12h3',
@@ -814,6 +815,7 @@ function details(i) {
     h('div', { class: 'menu' },
       i.type !== 'train' && gareRows(i),
       i.type !== 'train' && addressOf(i) && act('plan', addressOf(i), { href: goUrl({ address: addressOf(i) }), target: '_blank', rel: 'noopener noreferrer' }),
+      i.type === 'train' && i.stop && (!me.viewer || i.spots?.length > 0) && act('eye', i.spots?.length ? `Repères (${i.spots.length})` : 'Repères sur la ligne', { onclick: () => spotSheet(i.id) }),
       t?.p && act('find', 'Trajet jusqu’ici', { onclick: () => { search.to = { name: t.name, lat: t.p[0], lon: t.p[1] }; search.from = null; back(); go('go'); find(); } }),
       i.legs && i.legs.length > 1 && act('route', 'Correspondances', { onclick: () => sheet('Correspondances', legsView(i.legs)) }),
       known && act('board', `Départs à ${i.live.type === 'ch' ? i.live.from.split(' ')[0] : i.from}`, { onclick: () => board(i) }),
@@ -1007,13 +1009,56 @@ const legsView = (legs) => h('ul', { class: 'legs' }, legs.map((l) => h('li', { 
   l.mode === 'walk' ? h('div', {}, h('p', {}, `${mins(l)} min à pied`)) : h('div', {},
     h('b', {}, l.from, l.platform && h('span', { class: 'quay' }, h('small', {}, 'Quai '), l.platform)), h('p', {}, [l.line || l.operator || MODE[l.mode], l.headsign && `vers ${l.headsign}`].filter(Boolean).join(' ')), l.cancelled && h('p', { class: 'warn' }, 'Supprimé'), l.checked === false && h('p', { class: 'warn' }, 'Introuvable dans l’horaire officiel'),
     h('b', {}, `${hm(l.stop)} ${l.to}`, l.arrPlatform && h('span', { class: 'quay' }, h('small', {}, 'Quai '), l.arrPlatform))))));
+// Où acheter : une ligne par vendeur. Sans clé ni commission, on ne connaît pas les prix : la compagnie évite au moins les frais des revendeurs.
+function buyRows(legs) {
+  const list = toBuy(legs), short = (x) => x.replace(/ \(.*/, '');
+  if (!list.length) return null;
+  return [h('h3', { class: 'buyh' }, 'Acheter le billet'), h('div', { class: 'menu buy' }, list.map((b) => { const text = h('span', {}, `${short(b.from)} → ${short(b.to)}`, h('small', { class: 'sub' }, [b.shop?.name || 'Vendeur inconnu', b.shop?.note].filter(Boolean).join(' · '))); return b.shop ? h('a', { href: b.shop.url, target: '_blank', rel: 'noopener noreferrer' }, icon('ticket'), text, icon('out')) : h('div', {}, icon('ticket'), text); })),
+    h('p', { class: 'note' }, 'Vente directe, sans frais de revendeur. Les prix ne sont pas comparés.')];
+}
+// ---- repères : les lieux à ne pas manquer, chacun choisit ceux qui l'avertissent
+const spotKm = (i, p) => { const l = me.tracks?.[i.id]?.line; return l ? project(l, kms(l), p).off : 0; };
+// « change » part toujours de la liste actuelle : une cloche cochée entre-temps n'est pas perdue.
+async function saveSpots(old, change) {
+  const i = items().find((x) => x.id === old.id) || old, spots = change(i);
+  const trip = { ...me.trip, items: me.trip.items.map((x) => (x.id === i.id ? { ...x, spots } : x)) };
+  try { await post('trip', trip, 'PUT'); me.trip = trip; back(); await load(); spotSheet(i.id); } catch (e) { alert(e.message); }
+}
+const newSpots = (i, list) => [...(i.spots || []), ...list.filter((x) => !(i.spots || []).some((y) => y.n === x.n)).map((x, n) => ({ id: `s${Date.now().toString(36)}${n}`, ...x, who: [] }))].slice(0, 60);
+function spotSheet(id) {
+  const i = items().find((x) => x.id === id); if (!i) return;
+  const list = spotsAlong(i, me.tracks?.[i.id], depDelay(i), arrDelay(i)), mine = (s) => (s.who || []).includes(me.who);
+  const flip = async (s, b) => {
+    b.disabled = true; const on = !mine(s), spots = (items().find((x) => x.id === id).spots || []).map((x) => (x.id === s.id ? { ...x, who: on ? [...new Set([...(x.who || []), me.who])] : (x.who || []).filter((w) => w !== me.who) } : x)), trip = { ...me.trip, items: me.trip.items.map((x) => (x.id === id ? { ...x, spots } : x)) };
+    try { await post('trip', trip, 'PUT'); me.trip = trip; s.who = spots.find((x) => x.id === s.id).who; b.setAttribute('aria-pressed', String(on)); b.replaceChildren(icon(on ? 'bell' : 'belloff')); } catch (e) { alert(e.message); }
+    b.disabled = false;
+  };
+  sheet('Repères', list.length > 0 && h('ul', { class: 'spots' }, list.map((s) => h('li', { class: s.at && s.at < Date.now() ? 'done' : null }, h('time', {}, s.at ? timeThere(i, me.tracks[i.id].line, s.p, s.at) : ''), h('span', {}, h('b', {}, s.n), h('small', {}, [s.side ? `à ${s.side}` : s.at ? 'autour de toi' : '', s.off > 25 && 'loin de la ligne'].filter(Boolean).join(' · '))),
+    !me.viewer && h('button', { class: 'spotbell', 'aria-pressed': String(mine(s)), 'aria-label': `Me prévenir : ${s.n}`, onclick: (e) => flip(s, e.currentTarget) }, icon(mine(s) ? 'bell' : 'belloff')),
+    !me.viewer && h('button', { class: 'spotdel', 'aria-label': `Retirer ${s.n}`, onclick: () => confirm(`Retirer « ${s.n} » ?`) && saveSpots(i, (j) => j.spots.filter((x) => x.id !== s.id)) }, icon('close'))))),
+    list.length > 0 && h('p', { class: 'note' }, 'La cloche te prévient 5 min avant. Côtés dans le sens de la marche.'),
+    !me.viewer && h('div', { class: 'acts' }, h('button', { class: 'line', onclick: () => addSpot(i) }, icon('plus'), 'Un lieu'), h('button', { class: 'line', onclick: () => importSpots(i) }, 'Importer')));
+}
+function addSpot(i) {
+  const box = h('div', { class: 'menu' }), input = h('input', { type: 'search', placeholder: 'Château, pont, sommet…', 'aria-label': 'Lieu', autocomplete: 'off', enterkeyhint: 'search' }); let timer = 0, turn = 0;
+  input.oninput = () => { clearTimeout(timer); const q = input.value.trim(); if (q.length < 3) return box.replaceChildren(); timer = setTimeout(async () => { const n = ++turn, l = me.tracks?.[i.id]?.line, mid = l?.[l.length >> 1];
+    try { const found = await api(`places?${new URLSearchParams({ q, ...(mid ? { near: mid.slice(0, 2).map((x) => x.toFixed(2)).join() } : {}) })}`); if (n === turn) box.replaceChildren(...found.map((p) => h('button', { onclick: () => { back(); saveSpots(i, (j) => newSpots(j, [{ n: p.name.slice(0, 60), p: [p.lat, p.lon] }])); } }, icon('plan'), h('span', {}, p.name, h('small', { class: 'sub' }, [p.area, `${far(spotKm(i, [p.lat, p.lon]))} de la ligne`].filter(Boolean).join(' · ')))))); } catch (e) { if (n === turn) box.replaceChildren(h('p', { class: 'said warn' }, e.message)); } }, 500); };
+  sheet('Ajouter un lieu', input, box); input.focus();
+}
+function importSpots(i) {
+  const area = h('textarea', { rows: 6, placeholder: 'Ben Nevis, 56.797, -5.004', 'aria-label': 'Liste de lieux' }), say = h('p', { class: 'said' }, ''), file = h('input', { type: 'file', accept: '.kml,.gpx,.geojson,.json,.csv,.txt', 'aria-label': 'Fichier' });
+  const look = () => { const all = readSpots(area.value), ok = all.filter((x) => spotKm(i, x.p) < 25); say.textContent = !area.value.trim() ? '' : all.length ? `${ok.length} sur ${all.length} près de la ligne` : 'Aucun lieu reconnu'; go_.disabled = !ok.length; return ok; };
+  const go_ = h('button', { class: 'primary', disabled: true, onclick: () => { const ok = look(); back(); saveSpots(i, (j) => newSpots(j, ok)); } }, 'Importer');
+  area.oninput = look; file.onchange = async () => { const f = file.files[0]; if (!f) return; if (f.size > 2e6) return alert('2 Mo au maximum'); area.value = await f.text(); look(); };
+  sheet('Importer des lieux', h('p', { class: 'note' }, 'Un fichier de carte (Google My Maps en KML, GPX, GeoJSON) ou une ligne par lieu : nom, latitude, longitude.'), file, area, say, h('div', { class: 'acts' }, go_));
+}
 function openRoute(r) {
   const ride = r.legs.filter((l) => l.mode !== 'walk'), a = ride[0], b = ride.at(-1), name = (p, x) => (p?.name || x).replace(/ \(.*/, '');
   const s = timesOf(r);
   sheet(`${hm(s.start)} → ${hm(s.stop)}`, sheetMap(null, async () => {
     const f = search.from || { lat: pos[0], lon: pos[1] }, at = (p) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
     return (await api(`shape?${new URLSearchParams({ from: at(f), to: at(search.to), time: new Date(r.start).toISOString() })}`)).map((l) => Object.assign(decode(l.g, l.p), { walk: l.mode === 'walk' }));
-  }), legsView(s.legs), a && !me.guest && h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => {
+  }), legsView(s.legs), buyRows(r.legs), a && !me.guest && h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => {
     const single = ride.length === 1;
     addTo({
       id: `x${Date.now().toString(36)}`, custom: true, type: 'train', day: a.start.slice(0, 10), title: `${single ? /^[A-Z]{2,}\s?\d/.test(a.line || '') && !a.crs ? a.line : a.line && a.operator && !a.line.includes(a.operator) ? `${a.operator} ${a.line}` : a.operator || a.line : 'Trajet'} · ${name(search.from, a.from)} → ${name(search.to, b.to)}`,

@@ -42,6 +42,8 @@ const late = (l, a, b) => (l.realTime && l[a] && l[b] ? Math.round((new Date(l[a
 const quayOf = (t) => String(t || '').replace(/\s*\(.*\)$/, '') || null;
 const clean = (n) => String(n || '').replace(/ Hall [\d -]+$/, '');
 const MODE = (l) => (l.mode === 'WALK' ? 'walk' : /RAIL|LONG_DISTANCE|HIGHSPEED|SUBURBAN/.test(l.mode) ? 'train' : /SUBWAY|METRO/.test(l.mode) ? 'metro' : l.mode === 'TRAM' ? 'tram' : /COACH/.test(l.mode) ? 'coach' : l.mode === 'BUS' ? 'bus' : 'other');
+// Numéro international d'une gare suisse : « sloid:3000 » devient 8503000.
+const uic = (id) => { const n = String(id || '').match(/^ch-.*sloid:(\d{1,5})(:|$)/)?.[1]; return n ? `85${n.padStart(5, '0')}` : undefined; };
 function leg(l, tz) {
   const zf = l.from.tz || tz, zt = l.to.tz || tz;
   return {
@@ -49,7 +51,7 @@ function leg(l, tz) {
     from: clean(l.from.name), to: clean(l.to.name), start: local(l.scheduledStartTime || l.startTime, zf), stop: local(l.scheduledEndTime || l.endTime, zt),
     depDelay: late(l, 'startTime', 'scheduledStartTime'), arrDelay: late(l, 'endTime', 'scheduledEndTime'), platform: quayOf(l.from.track), arrPlatform: quayOf(l.to.track),
     line: /^[A-Z]{2}\d{5,}/.test(l.displayName || '') ? '' : l.displayName || l.routeShortName || '', operator: l.agencyName || '', headsign: l.headsign || '', cancelled: !!l.cancelled,
-    a: [l.from.lat, l.from.lon], b: [l.to.lat, l.to.lon], crs: /^gb-/.test(l.from.stopId || '') && /^[A-Z]{3}$/.test(l.from.stopCode || '') ? l.from.stopCode : null, ch: /^ch-/.test(l.from.stopId || ''), chTo: /^ch-/.test(l.to.stopId || ''), crsTo: /^gb-/.test(l.to.stopId || '') && /^[A-Z]{3}$/.test(l.to.stopCode || '') ? l.to.stopCode : null, dist: l.distance ? Math.round(l.distance) : null,
+    a: [l.from.lat, l.from.lon], b: [l.to.lat, l.to.lon], crs: /^gb-/.test(l.from.stopId || '') && /^[A-Z]{3}$/.test(l.from.stopCode || '') ? l.from.stopCode : null, ch: /^ch-/.test(l.from.stopId || ''), chTo: /^ch-/.test(l.to.stopId || ''), uic: uic(l.from.stopId), uicTo: uic(l.to.stopId), url: /^https?:/.test(l.agencyUrl || '') ? l.agencyUrl.slice(0, 120) : undefined, crsTo: /^gb-/.test(l.to.stopId || '') && /^[A-Z]{3}$/.test(l.to.stopCode || '') ? l.to.stopCode : null, dist: l.distance ? Math.round(l.distance) : null,
   };
 }
 // coach=false : sans les cars longue distance (le pass Interrail couvre les trains).
