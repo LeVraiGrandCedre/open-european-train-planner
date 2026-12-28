@@ -82,7 +82,7 @@ Open the address printed by `deploy`, type your name, your e-mail and the setup 
 - Stations, times and approximate coordinates are sent to the services above. Names, tickets and seats never are.
 - Every page asks search engines not to index it.
 
-Found a security issue? Please use [a private advisory](https://github.com/LeVraiGrandCedre/open-european-train-planner/security/advisories/new) rather than a public issue.
+Found a security issue? Please open an issue that only says you found one, without any detail, and we will agree on a private way to share it.
 
 ## Development
 
