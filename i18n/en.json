@@ -553,5 +553,11 @@
  "Attendu à {0} · portiques fermés à {1}": "Expected at {0} · gates close at {1}",
  "Eurostar : pars à {0} demain": "Eurostar: leave at {0} tomorrow",
  "Contrôles à {0} · fermeture {1}": "Check-in at {0} · gates close {1}",
- "{0}, {1} min": "{0}, {1} min"
+ "{0}, {1} min": "{0}, {1} min",
+ "Vitesse": "Speed",
+ "Record du trajet": "Top speed",
+ "Position bloquée dans les réglages du téléphone.": "Location is blocked in the phone settings.",
+ "Pas de GPS ici. Ça revient à la sortie du tunnel, ou près d’une fenêtre.": "No GPS here. It comes back after the tunnel, or near a window.",
+ "Ligne à grande vitesse, max. {0} km/h": "High-speed line, max. {0} km/h",
+ "Compteur de vitesse": "Speedometer"
 }

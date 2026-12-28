@@ -31,6 +31,20 @@ export function onDay(items, d) {
   return [...list.filter((i) => i.type === 'train' && i.day < d), ...list.filter((i) => i.type !== 'hotel' && i.day === d), ...list.filter((i) => i.type === 'hotel')];
 }
 
+// ---- vitesse, en km/h. Celle du GPS si le téléphone la donne ; sinon la distance entre deux positions précises. null si on ne sait pas.
+export function speedOf(p, last) {
+  const ok = (v) => (Number.isFinite(v) && v >= 0 && v < 420 ? v : null);
+  if (p.speed != null && p.speed >= 0) return ok(p.speed * 3.6);
+  if (!last || p.acc > 60 || last.acc > 60) return null;
+  const dt = (p.t - last.t) / 1000;
+  return dt >= 2 && dt <= 30 ? ok(vector(last.p, p.p).km / (dt / 3600)) : null;
+}
+// Le record ne retient qu'une vitesse confirmée par la mesure voisine : un saut du GPS ne compte pas.
+export function topSpeed(list, best = 0) {
+  for (let n = 1; n < list.length; n++) { const [a, b] = [list[n - 1], list[n]]; if (b.t - a.t < 20000 && Math.abs(a.v - b.v) <= 15) best = Math.max(best, Math.min(a.v, b.v)); }
+  return best;
+}
+
 // ---- Eurostar vers ou depuis Londres : contrôles avant d'embarquer.
 // Le billet demande d'être là 60 min avant, les portiques ferment 30 min avant ; on vise 15 min de plus.
 export function gates(i) {

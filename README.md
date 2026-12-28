@@ -26,6 +26,7 @@ The screenshots show a made-up trip.
 - **Door-to-door search** across Europe, and departures around you.
 - **Notifications** for departures, platform changes, delays and connections at risk. They stay quiet while you are still on the previous train.
 - **Shared expenses** for two, in CHF, EUR and GBP, balanced in CHF.
+- **Speedometer**, full screen: GPS speed, line limit and top speed of the trip. It works offline, but not in tunnels.
 - **Seat reservations** with a reminder to cancel a backup seat bought from Czech Railways.
 - **CO₂** of the trip compared with flying, weather, calendar, offline map.
 

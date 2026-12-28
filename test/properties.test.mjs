@@ -325,3 +325,17 @@ test('Métros : directions, perturbations, trains passés ou supprimés', () => 
   assert.deepEqual(o.map((x) => [x.line, x.dirs[0].to]), [['4', 'Bagneux'], ['RER D', 'Melun']]);
   assert.ok(inLondon([51.53, -0.12]) && !inLondon([48.88, 2.35]));
 });
+test('Vitesse : GPS d’abord, calcul ensuite, sauts écartés', () => {
+  const p = (t, lat, acc = 10, speed = null) => ({ t, p: [lat, 0], acc, speed });
+  assert.equal(Math.round(calc.speedOf(p(0, 50, 10, 83.3), null)), 300); assert.equal(calc.speedOf(p(0, 50, 10, -1), null), null); assert.equal(calc.speedOf(p(0, 50, 10, 200), null), null);
+  assert.ok(Math.abs(calc.speedOf(p(4000, 50.003), p(0, 50)) - 300) < 3); assert.equal(calc.speedOf(p(4000, 50.003, 200), p(0, 50)), null); assert.equal(calc.speedOf(p(1000, 50.001), p(0, 50)), null); assert.equal(calc.speedOf(p(60000, 50.04), p(0, 50)), null);
+  const v = (...l) => l.map((x, n) => ({ t: n * 1000, v: x }));
+  assert.equal(calc.topSpeed(v(290, 295, 380, 296, 297)), 296); assert.equal(calc.topSpeed(v(100), 250), 250); assert.equal(calc.topSpeed([]), 0);
+});
+// Exemples inventés : hôtels et trajets de toute l'Europe, dans plusieurs langues et formats de facture.
+test('dépenses : catégories sur des libellés variés', () => {
+  const nights = ['Hotel Adler, Innsbruck', 'Ibis Wien Hauptbahnhof (3 nuits)', 'Motel One München (2 nuits)', 'Generator Hostel, Copenhagen', 'Scandic Hotel, Göteborg (2 nuits)', 'Moxy Berlin Ostbahnhof (2 nuits)', 'Hotel Bristol, Bergen', 'Station Hotel, Aberdeen', 'Premier Inn York (2 nuits)', 'Lakeside Hotel, Windermere', 'Hotel Astoria, Bologna', 'Meininger Hotel, Bruxelles', 'Hotel Europa, Ljubljana (2 nuits)', 'Hostel One, Praha', 'Park Hotel, Cardiff (2 nuits)', 'Hotel Continental, Zagreb', 'Harbour Hotel, Galway', 'Auberge de jeunesse, Bordeaux', 'Hotel Terminus, Narvik', 'City Hotel, Rotterdam (2 nuits)', 'NH Hotel, Zaragoza', 'Hotel Metropol, Warszawa', 'Chambre chez l’habitant, Inverness', 'Castle View Hotel, Conwy (2 nuits)', 'Hotel Schweizerhof, Chur', 'Central Hotel, Hamburg', 'Hotel Garibaldi, Palermo', 'Riverside Hotel, Limerick (2 nuits)'];
+  const rides = ['Nightjet Wien → Roma, train de nuit', 'Train Oslo → Bergen', 'Eurostar Bruxelles → London', 'Pass Interrail Nora', 'Pass Interrail TK', 'Pass Interrail Léo', 'TGV Lyon → Barcelona', 'Réservation Frecciarossa Milano → Napoli', 'Ferry Holyhead → Dublin', 'Train Praha → Budapest', 'Réservation Snälltåget Malmö → Berlin', 'TGV Lyria Zürich → Paris', 'LNER York → Aberdeen', 'Avanti Chester → London', 'Train Inverness → Kyle of Lochalsh', 'Ferry Kiel → Göteborg', 'Night Riviera Sleeper, London → Penzance', 'Réservations Renfe Madrid → Sevilla', 'Tram Lisboa', 'Bus Split → Mostar'];
+  for (const t of nights) assert.equal(calc.guess(t), 'logement', t);
+  for (const t of rides) assert.equal(calc.guess(t), 'transport', t);
+});

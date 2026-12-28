@@ -1,7 +1,7 @@
 import { unzip } from '/zip.js';
 import * as carte from '/map.js';
 import { plan, gareOf } from '/gare.js';
-import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, carbon, resState, legLate, weatherPlaces, spot, gates, leaveState, rideText } from '/calc.js';
+import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, carbon, resState, legLate, weatherPlaces, spot, gates, leaveState, rideText, speedOf, topSpeed } from '/calc.js';
 
 const $ = (s) => document.querySelector(s);
 const main = $('#main');
@@ -34,6 +34,7 @@ const ICONS = {
   walk: 'M13 4.5h.01M9 21l2.5-6-2.5-3 1-4.5 3 1 1.5 3 3 1M10 7.5 7 9.5V13M11.5 15l3 2 1 4',
   hotel: 'M3 5v14M3 16h18M21 19v-6a3 3 0 0 0-3-3h-7v6M7 12.5h.01',
   note: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.500 9.700l5.900-.9Z',
+  speed: 'M4.5 18a9 9 0 1 1 15 0M12 13l4-5M12 13h.01',
   plan: 'M12 21s7-6.200 7-11.500a7 7 0 0 0-14 0C5 14.800 12 21 12 21ZM12 9.500h.01',
   ticket: 'M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4ZM14 6v2M14 11v2M14 16v2',
   day: 'M5 5h14v15H5ZM5 10h14M9 3v4M15 3v4', map: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2ZM9 4v14M15 6v14',
@@ -121,7 +122,7 @@ const FAR = 90000;
 const fresh = () => pos && Date.now() - posAt < FAR;
 function gotPosition(p) {
   const first = !pos;
-  pos = [p.coords.latitude, p.coords.longitude]; posAt = Date.now(); posError = waiting = false; if (Date.now() - asked > 30000) tries = 0; speed = p.coords.speed >= 0 ? p.coords.speed : null;
+  pos = [p.coords.latitude, p.coords.longitude]; posAt = Date.now(); posError = waiting = false; if (Date.now() - asked > 30000) tries = 0; noteSpeed(p);
   carte.locate(pos);
   document.dispatchEvent(new Event('position'));
   if (first && tab === 'day' && !stack.length) render();
@@ -129,6 +130,18 @@ function gotPosition(p) {
   freshWay();
   loadLeave();
 }
+// Vitesses des 20 dernières minutes, gardées le temps que l'app est ouverte ; le record de chaque train reste sur le téléphone.
+const pace = []; let lastFix = null;
+function noteSpeed(p) {
+  const fix = { t: Date.now(), p: pos, acc: p.coords.accuracy ?? 999, speed: p.coords.speed }, v = speedOf(fix, lastFix);
+  if (!lastFix || fix.t - lastFix.t >= 2000 || p.coords.speed != null) lastFix = fix;
+  speed = v == null ? null : v / 3.6;
+  if (v == null || fix.acc > 100) return;
+  pace.push({ t: fix.t, v }); while (pace.length && fix.t - pace[0].t > 20 * MIN) pace.shift();
+  const i = items().find((x) => x.type === 'train' && fix.t >= startOf(x) && fix.t < endOf(x));
+  if (i) { const all = store('tp-vmax') ? JSON.parse(store('tp-vmax')) : {}, best = Math.round(topSpeed(pace.filter((x) => x.t >= startOf(i)).slice(-6), all[i.id] || 0)); if (best > (all[i.id] || 0)) store('tp-vmax', JSON.stringify({ ...all, [i.id]: best })); }
+}
+const kmhNow = () => (speed != null && Date.now() - posAt < 8000 ? Math.round(speed * 3.6) : null);
 const noPosition = (e) => { posError = e.code === 1; waiting = false; };
 function askPosition() {
   const geo = navigator.geolocation;
@@ -472,6 +485,7 @@ function hero(i) {
     t?.p && !train && !v?.w?.lines?.length && !w?.line && h('button', { class: 'line', onclick: () => { focus = [t.p, ...(away ? [pos] : [])]; go('map'); } }, icon('map'), 'Carte'), planButton].flat().filter(Boolean);
   // Toute la carte ouvre le détail, sauf ses boutons et la petite carte.
   return h('article', { class: 'hero card', onclick: (e) => { if (!e.target.closest('button, a, .mini')) details(i); } },
+    train && moving && speedPill(i),
     h('p', { class: 'tag' }, train ? moving ? 'À bord' : 'Prochain train' : i.type === 'hotel' ? 'Ce soir' : v ? `Eurostar de ${hm(v.e.start)}` : moving ? 'Maintenant' : 'Prochaine étape'),
     h('div', { class: 'hbar' }, icon(kind(i)), h('h2', {}, svc || (train ? route : i.type === 'hotel' ? 'Hôtel' : v ? v.title : i.type === 'walk' ? 'Correspondance' : 'Étape')), h('button', { class: 'dots', 'aria-label': 'Détails', onclick: () => details(i) }, icon('more'))),
     train || v ? h('p', { class: 'count' }, h('b', { id: 'tick' }, big), h('span', {}, small)) : h('p', { class: 'route' }, route),
@@ -563,6 +577,53 @@ function rideView(i) {
   timer = setInterval(() => { if (!list.isConnected) return clearInterval(timer); if (!document.hidden) paint(); }, 5000);
   return { say, map: host, list, moving: first.moving };
 }
+// ---- compteur de vitesse, plein écran
+const NSVG = 'http://www.w3.org/2000/svg';
+const g_ = (tag, props, ...kids) => { const e = document.createElementNS(NSVG, tag); for (const [k, v] of Object.entries(props || {})) e.setAttribute(k, v); e.append(...kids); return e; };
+const inUK = (p) => p && p[0] > 49.95 && p[1] < 1.4;
+function speedView(i) {
+  const dlg = $('#vite'), body = $('#vtbody'), R = 150, A0 = 150, SWEEP = 240, at = (f, r) => { const a = ((A0 + SWEEP * f) * Math.PI) / 180; return [180 + r * Math.cos(a), 180 + r * Math.sin(a)]; };
+  const arc = (r) => { const [a, b] = [at(0, r), at(1, r)]; return `M${a[0]} ${a[1]}A${r} ${r} 0 1 1 ${b[0]} ${b[1]}`; };
+  const fill = g_('path', { d: arc(R), class: 'gfill', pathLength: 100 }), ticks = g_('g', { class: 'gticks' }), cap = g_('path', { class: 'gcap' }), dial = g_('svg', { viewBox: '0 0 360 300', 'aria-hidden': 'true' }, g_('path', { d: arc(R), class: 'gback' }), fill, ticks, cap);
+  const num = h('b', {}), unit = h('span', {}, 'km/h'), sub = h('small', {}), line_ = h('p', { class: 'vline' }), curve = g_('svg', { viewBox: '0 0 300 70', preserveAspectRatio: 'none', class: 'vcurve', 'aria-hidden': 'true' }), best = h('b', {}), next = h('b', {}), nextL = h('small', {}, 'Prochain arrêt');
+  $('#vttitle').textContent = i ? split(i)[1] || split(i)[0] : 'Vitesse';
+  body.replaceChildren(h('div', { class: 'vdial' }, dial, h('p', { class: 'vnum', role: 'status' }, num, unit, sub)), line_, curve, h('div', { class: 'vfoot' }, h('p', {}, h('small', {}, 'Record du trajet'), best), h('p', {}, nextL, next)));
+  let shown_ = 0, top_ = 0, alive = true, lock = null, limit = null;
+  const scale = (max) => { if (max === top_) return; top_ = max; ticks.replaceChildren(); for (let v = 0; v <= max; v += max > 200 ? 50 : 25) { const [a, b, c] = [at(v / max, R - 16), at(v / max, R - 24), at(v / max, R - 42)]; ticks.append(g_('path', { d: `M${a[0]} ${a[1]}L${b[0]} ${b[1]}` })); if (v % (max > 200 ? 100 : 50) === 0) ticks.append(Object.assign(g_('text', { x: c[0], y: c[1] + 5 }), { textContent: v })); } };
+  const read = () => {
+    const v = kmhNow(), ride = i && rideOf(i), now = Date.now(); limit = null;
+    if (ride && now >= startOf(i) && now < endOf(i)) {
+      const gps = fresh() ? project(me.tracks[i.id].line, ride.cum, pos) : null, km = gps?.off < 1 ? gps.km : kmAt(ride.marks, now), run = fastRuns(ride, me.tracks[i.id].fast).find((f) => km >= f.a && km < f.b), to = ride.stops.find((x, k) => k > 0 && x.km > km + 0.3) || ride.stops.at(-1);
+      limit = run?.v || null; const late_ = gps?.off < 1 ? Math.max(0, now - timeAt(ride.marks, km)) : 0, left = to.at + late_ - now;
+      nextL.textContent = to === ride.stops.at(-1) ? 'Arrivée' : 'Prochain arrêt'; next.textContent = `${to.name.replace(/ \(\d.*/, '')}, ${left < MIN ? 'maintenant' : span(left)}`; next.parentNode.hidden = false;
+    } else next.parentNode.hidden = true;
+    scale(limit >= 250 || v > 200 ? 350 : top_ === 350 ? 350 : 200);
+    if (limit && limit <= top_) { const [a, b] = [at(limit / top_, R + 13), at(limit / top_, R - 13)]; cap.setAttribute('d', `M${a[0]} ${a[1]}L${b[0]} ${b[1]}`); } else cap.setAttribute('d', '');
+    line_.textContent = v == null ? (posError ? 'Position bloquée dans les réglages du téléphone.' : 'Pas de GPS ici. Ça revient à la sortie du tunnel, ou près d’une fenêtre.') : limit ? `Ligne à grande vitesse, max. ${limit} km/h` : '';
+    sub.textContent = v != null && inUK(pos) ? `${Math.round(v / 1.609344)} mph` : '';
+    dlg.classList.toggle('lost', v == null);
+    const record = i && store('tp-vmax') ? JSON.parse(store('tp-vmax'))[i.id] : Math.round(topSpeed(pace)); best.textContent = record ? `${record} km/h` : '…';
+    // Courbe : un trou quand le GPS s'est tu.
+    const from = pace[0]?.t ?? now, end = Math.max(now, from + MIN), parts = []; let prev = 0;
+    for (const x of pace) { if (x.t - prev > 20000) parts.push([]); parts.at(-1).push(`${((300 * (x.t - from)) / (end - from)).toFixed(1)} ${(66 - (62 * x.v) / top_).toFixed(1)}`); prev = x.t; }
+    curve.replaceChildren(...parts.filter((x) => x.length > 1).map((x) => g_('path', { d: `M${x.join('L')}` })));
+  };
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const frame = () => {
+    if (!alive) return;
+    const v = kmhNow(), goal = v ?? 0; shown_ = still || Math.abs(goal - shown_) < 0.4 ? goal : shown_ + (goal - shown_) * 0.09;
+    num.textContent = v == null ? '–' : Math.round(shown_); fill.setAttribute('stroke-dasharray', `${Math.min(100, (100 * shown_) / (top_ || 200)).toFixed(2)} 200`);
+    requestAnimationFrame(frame);
+  };
+  // L'écran reste allumé tant que le compteur est ouvert.
+  const awake = () => { if (alive && !document.hidden) navigator.wakeLock?.request('screen').then((l) => { if (alive) lock = l; else l.release(); }).catch(() => {}); };
+  const timer = setInterval(read, 1000); document.addEventListener('visibilitychange', awake);
+  open(dlg, () => { alive = false; clearInterval(timer); document.removeEventListener('visibilitychange', awake); lock?.release().catch(() => {}); body.replaceChildren(); });
+  if (!pos && !posError && !waiting) askPosition();
+  read(); awake(); requestAnimationFrame(frame);
+}
+const speedPill = (i) => h('button', { class: 'vpill', 'aria-label': 'Compteur de vitesse', onclick: () => speedView(i) }, icon('speed'), h('span', { class: 'kmh' }, kmhNow() > 5 ? `${kmhNow()} km/h` : 'Vitesse'));
+document.addEventListener('position', () => { const v = kmhNow(); for (const e of document.querySelectorAll('.kmh')) e.textContent = v > 5 ? `${v} km/h` : 'Vitesse'; });
 // ---- la gare : plan par étage et métros
 const STEP = 30000;
 // Les gares d'une étape : celle où on va, puis celle d'où on vient.
@@ -652,6 +713,7 @@ function details(i) {
     h('div', { class: 'acts' }, ticketButtons(i), t && goButton(t, 'line')),
     ride && !ride.moving && [ride.map, ride.list],
     h('div', { class: 'menu' },
+      i.type === 'train' && Date.now() >= startOf(i) && Date.now() < endOf(i) && act('speed', 'Compteur de vitesse', { onclick: () => speedView(i) }),
       gareRows(i),
       i.type !== 'train' && addressOf(i) && act('plan', addressOf(i), { href: goUrl({ address: addressOf(i) }), target: '_blank', rel: 'noopener noreferrer' }),
       t?.p && act('find', 'Trajet jusqu’ici', { onclick: () => { search.to = { name: t.name, lat: t.p[0], lon: t.p[1] }; search.from = null; back(); go('go'); find(); } }),
