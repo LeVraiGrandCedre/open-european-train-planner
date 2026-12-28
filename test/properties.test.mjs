@@ -374,3 +374,48 @@ test('Vraies positions : elles remplacent le calcul si elles sont récentes et s
   const g = at({ p: q, t: now, kmh: 120 }); assert.ok(g.gps && g.kmh === 120 && Math.abs(g.pts[0][0] - q[0]) < 0.001 && Math.abs(calc.vector(g.pts[0], g.pts[2]).km - 2) < 0.05);
   assert.ok(!at({ p: q, t: now - 300000, kmh: 120 }).gps); assert.ok(!at({ p: [q[0] + 0.5, q[1] - 0.5], t: now, kmh: 120 }).gps);
 });
+
+// ================================================= par la fenêtre, bienvenue, nouvel an
+import { sight, choose, sunny } from '../src/vues.js';
+import { welcome, aboard, newYear } from '../src/notify.js';
+// Ligne d'essai : 100 km droit vers le nord, parcourus en une heure.
+const north = { line: Array.from({ length: 21 }, (_, n) => [50 + (n * 100) / 20 / 111.195, 6]) };
+const ride_ = (start, stop) => ({ id: 'x', type: 'train', start, stop, from: 'Aville', to: 'Beville', path: [north.line[0], north.line.at(-1)] });
+test('Fenêtre : en allant vers le nord, l’est est à droite et l’ouest à gauche ; au retour, l’inverse', () => check(fc.property(fc.double({ min: 50.1, max: 50.8, noNaN: true }), fc.double({ min: 0.003, max: 0.02, noNaN: true }), fc.boolean(), (lat, d, east) => {
+  const e = { lat, lon: 6 + (east ? d : -d), tags: { historic: 'castle', name: 'Château', wikipedia: 'fr:X' } }, back = [...north.line].reverse();
+  assert.equal(sight(e, north.line, calc.kms(north.line)).side, east ? 'droite' : 'gauche'); assert.equal(sight(e, back, calc.kms(back)).side, east ? 'gauche' : 'droite');
+}), 500));
+test('Fenêtre : la sélection est triée, espacée, sans doublon, 36 repères au plus', () => check(fc.property(fc.array(fc.record({ km: fc.double({ min: 0, max: 900, noNaN: true }), score: fc.double({ min: 0, max: 12, noNaN: true }), name: fc.integer({ min: 0, max: 200 }).map((n) => `Lieu ${n}`) }), { maxLength: 200 }), (all) => {
+  const out = choose(all, 900); assert.ok(out.length <= 36 && new Set(out.map((x) => x.name)).size === out.length);
+  for (let n = 1; n < out.length; n++) assert.ok(out[n].km - out[n - 1].km >= 20 - 1e-9);
+  if (all.length) assert.ok(out.some((x) => x.score === Math.max(...all.map((y) => y.score))));
+}), 500));
+test('Soleil : jour à midi, nuit à minuit, lever à Londres le 1er janvier vers 08:06', () => {
+  assert.ok(calc.sunAlt(Date.parse('2027-06-21T12:00Z'), [51.5, 0]) > 60 && calc.sunAlt(Date.parse('2027-01-01T00:00Z'), [51.5, 0]) < -50);
+  assert.ok(Math.abs(calc.sunAlt(Date.parse('2027-01-01T08:06Z'), [51.5, -0.13]) + 0.83) < 0.4);
+});
+test('Fenêtre : aucun tronçon cherché pour un trajet de nuit, tous pour un trajet de midi', () => {
+  assert.equal(sunny(ride_('2027-01-10T01:00+01:00', '2027-01-10T02:00+01:00'), north).length, 0); assert.equal(sunny(ride_('2027-01-10T12:00+01:00', '2027-01-10T13:00+01:00'), north).length, 3);
+});
+test('À bord : deux repères au plus, chacun annoncé juste avant, et rien de nuit', () => check(fc.property(fc.array(fc.record({ km: fc.double({ min: 0, max: 99, noNaN: true }), score: fc.double({ min: 0, max: 12, noNaN: true }), side: fc.constantFrom('gauche', 'droite', null), name: fc.string() }), { maxLength: 30 }), fc.boolean(), (list, night) => {
+  const h = night ? '02' : '12', i = ride_(`2027-01-10T${h}:00+01:00`, `2027-01-10T${h === '02' ? '03' : '13'}:00+01:00`), seen = new Set();
+  for (let t = +new Date(i.start) - 5 * MIN; t < +new Date(i.stop) + 5 * MIN; t += MIN) for (const m of aboard(i, null, north, list, t)) seen.add(m.key);
+  assert.ok(seen.size <= (night ? 0 : 2));
+}), 300));
+test('Le jour se lève : annoncé une seule fois, seulement après une nuit à bord', () => {
+  const at = (i) => { const seen = []; for (let t = +new Date(i.start); t < +new Date(i.stop); t += MIN) for (const m of aboard(i, null, north, [], t)) seen.push(m.key); return new Set(seen).size; };
+  assert.equal(at(ride_('2027-01-09T22:00+01:00', '2027-01-10T11:00+01:00')), 1); assert.equal(at(ride_('2027-01-10T10:00+01:00', '2027-01-10T18:00+01:00')), 0); assert.equal(at(ride_('2027-01-10T07:40+01:00', '2027-01-10T11:00+01:00')), 0);
+});
+test('Bienvenue : à l’arrivée réelle, jamais entre deux trains proches, avec l’heure et la monnaie si elles changent', () => {
+  const i = { ...ride_('2027-03-01T14:00+01:00', '2027-03-01T15:30+00:00'), to: 'London St Pancras' }, end = Date.parse(i.stop), w = (now, next, live, x) => welcome(i, next, live, now, x);
+  assert.equal(w(end + MIN, null, null), null);
+  const m = w(end + 3 * MIN, { type: 'hotel', title: 'Hôtel', start: '2027-03-01T18:00+00:00' }, null, { sky: { t: 7, sky: 'rain' }, fx: { GBP: 1.07 } });
+  assert.equal(m.title, 'Bienvenue à Londres'); assert.equal(m.body, 'Il est 15:33, une heure de moins · 7°, pluie · £1 = 1.07 CHF · Ensuite : Hôtel');
+  assert.equal(w(end + 3 * MIN, null, { arrDelay: 20 }), null); assert.ok(w(end + 23 * MIN, null, { arrDelay: 20 }).body.includes('15:53'));
+  assert.equal(w(end + 3 * MIN, { type: 'train', title: 'B', start: '2027-03-01T16:00+00:00' }, null), null); assert.equal(w(end + 3 * MIN, null, { cancelled: true }), null);
+  assert.equal(welcome(i, null, null, end + 3 * MIN, { trains: [{ item: 0, km: 1000, train: 5, plane: 100 }, { item: i, km: 612, train: 4, plane: 90 }] }).body, '1’612 km et 2 trains. 9 kg de CO₂, contre 190 kg en avion.');
+});
+test('Bonne année : à minuit de l’endroit, seulement pendant un voyage', () => {
+  const trip = [{ start: '2027-12-30T10:00+01:00', stop: '2027-12-30T12:00+00:00' }, { start: '2028-01-02T10:00+00:00' }], t = Date.parse('2028-01-01T00:02Z');
+  assert.ok(newYear(trip, t).body.includes('déjà une heure')); assert.equal(newYear(trip, t - 3600e3), null); assert.equal(newYear(trip, t + 10 * MIN), null); assert.equal(newYear(trip.slice(0, 1), t), null); assert.equal(newYear([], t), null);
+});

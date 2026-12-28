@@ -1,7 +1,7 @@
 // Hors ligne d'abord. On ne garde que les réponses signées par notre serveur (en-tête X-App),
 // pour qu'un portail Wi-Fi de gare ou d'hôtel ne puisse pas remplacer le carnet.
 // Tout changement de l'interface demande de changer VERSION : les téléphones se mettent alors à jour d'un bloc.
-const VERSION = '1.5';
+const VERSION = '2.0';
 const SHELL = 'tp-shell-v1', DATA = 'tp-data-v1';
 const STATIC = ['app.js', 'map.js', 'calc.js', 'gare.js', 'zip.js', 'app.css', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/maplibre.js', 'vendor/maplibre-worker.js', 'vendor/maplibre.css']
   .map((f) => `/${f}`)
@@ -56,9 +56,9 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   let m = {};
   try { m = e.data.json(); } catch {}
-  e.waitUntil(self.registration.showNotification(m.title || 'Voyage', { body: m.body || '', tag: m.tag, icon: '/icon-192.png', lang: 'fr' }));
+  e.waitUntil(self.registration.showNotification(m.title || 'Voyage', { body: m.body || '', tag: m.tag, data: { view: m.view || '' }, icon: '/icon-192.png', lang: 'fr' }));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((all) => { const c = all.find((x) => new URL(x.url).pathname.startsWith('/')); return c ? c.focus() : self.clients.openWindow('/'); }));
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((all) => { const c = all.find((x) => new URL(x.url).pathname.startsWith('/')); const view = e.notification.data?.view || ''; if (!c) return self.clients.openWindow(`/#n-${view}`); c.postMessage({ open: true, view }); return c.focus(); }));
 });

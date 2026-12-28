@@ -143,7 +143,7 @@ export async function handle(request, env, ctx) {
 
   if (path === '/api/me' && method === 'GET') {
     ctx.waitUntil(Promise.resolve(wind(env)).catch((e) => console.error('horloge', e.message)));
-    const trips = await listTrips(env, who, full), common = { who, name: nameOf(who), names: { ...PEOPLE, ...(viewer ? { [who]: VIEWERS[who] } : VIEWERS) }, pair: Object.keys(PEOPLE), guest: !full, trips, t, title: trips.find((x) => x.id === t)?.title || '', geo: await getJson(env, kk(t, 'geo')), tracks: await getJson(env, kk(t, 'tracks')), meteo: await getJson(env, kk(t, 'meteo')) };
+    const trips = await listTrips(env, who, full), common = { who, name: nameOf(who), names: { ...PEOPLE, ...(viewer ? { [who]: VIEWERS[who] } : VIEWERS) }, pair: Object.keys(PEOPLE), guest: !full, trips, t, title: trips.find((x) => x.id === t)?.title || '', geo: await getJson(env, kk(t, 'geo')), tracks: await getJson(env, kk(t, 'tracks')), meteo: await getJson(env, kk(t, 'meteo')), vues: Object.fromEntries(Object.entries((await getJson(env, kk(t, 'vues'))) || {}).filter(([, x]) => x.list?.length).map(([id, x]) => [id, x.list])) };
     // Tous ses billets, tous voyages confondus : le téléphone les garde hors ligne.
     const { results } = full ? await env.DB.prepare('SELECT * FROM tp_docs ORDER BY created_at').all() : { results: [] }, own = results.filter(visible);
     const files = own.flatMap((d) => JSON.parse(d.files).map((f, n) => docUrl(d, f, n)));

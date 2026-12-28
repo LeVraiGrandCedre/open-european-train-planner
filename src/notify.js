@@ -3,11 +3,12 @@ import { rates } from './costs.js';
 import { PEOPLE, schema, getKv, setKv, getJson, loadPeople, getTrip, kk } from './store.js';
 import { liveFor, formations } from './live.js';
 import { places, sameTrain, legsLive, trackOf, transfer, leaveBy } from './routes.js';
-import { weather } from './weather.js';
+import { weather, skyAt } from './weather.js';
 import { fastOf, eurostar } from './highspeed.js';
-import { spot, resState, legLate, timeline, fastRuns, gates, hm, rideText } from '../public/calc.js';
+import { spot, resState, legLate, timeline, fastRuns, gates, hm, rideText, city, zoneGap, sunAlt, kmAt, timeAt, pointAt, carbon, chf } from '../public/calc.js';
 import { send } from './push.js';
 import { spend } from './budget.js';
+import { vues } from './vues.js';
 import { agent, setSite } from './config.js';
 
 const MIN = 60000;
@@ -235,6 +236,51 @@ export function eve(items, now) {
   return now >= at && now < at + 8 * MIN ? { key: `${first.day}:veille`, title: `Demain ${clock(first.start)}`, body: first.title, pass: items.some((i) => i.day === first.day && (i.info || []).some((x) => /\bpass\b/i.test(x))) } : null;
 }
 
+// Arrivée dans une ville : l'heure d'ici, le temps qu'il fait, la monnaie, et la suite. Au bout du voyage : le bilan. Fonction pure.
+const GLYPH = [[/thunder/, 'orage'], [/snow|sleet/, 'neige'], [/rain/, 'pluie'], [/fog/, 'brouillard'], [/clearsky|fair/, 'ciel clair'], [/partly/, 'éclaircies'], [/cloudy/, 'nuages']];
+export const skyWord = (code) => GLYPH.find(([r]) => r.test(code || ''))?.[1] || '';
+export function welcome(item, next, live, now, { sky, fx, trains = [] } = {}) {
+  if (item.type !== 'train' || !item.stop || (sure(live) && live.cancelled)) return null;
+  const late = lateOf(live).arr, stop = +new Date(item.stop) + late * MIN, end = trains.length && trains.at(-1).item === item;
+  if (now < stop + 2 * MIN || now >= stop + 10 * MIN) return null;
+  // Simple correspondance : on ne dérange pas.
+  if (!end && next?.type === 'train' && new Date(next.start) - stop < 60 * MIN) return null;
+  const to = city(item.to), gap = zoneGap(item.start, item.stop), pounds = item.stop.slice(16) !== item.start.slice(16) && gap < 0 && fx?.GBP;
+  if (end && trains.length > 1) {
+    const km = Math.round(trains.reduce((n, x) => n + x.km, 0)), kg = Math.round(trains.reduce((n, x) => n + x.train, 0)), plane = Math.round(trains.reduce((n, x) => n + (x.plane || 0), 0));
+    return { key: `${item.id}:bienvenue`, title: `${to}, terminus`, body: `${chf(km).slice(0, -3)} km et ${trains.length} trains. ${kg} kg de CO₂${plane > kg ? `, contre ${plane} kg en avion` : ''}.` };
+  }
+  const bits = [gap && `Il est ${clock(item.stop, Math.round((now - new Date(item.stop)) / MIN))}, ${Math.abs(gap) === 60 ? (gap < 0 ? 'une heure de moins' : 'une heure de plus') : gap < 0 ? `${-gap / 60} h de moins` : `${gap / 60} h de plus`}`, sky && [`${sky.t}°`, skyWord(sky.sky)].filter(Boolean).join(', '), pounds && `£1 = ${pounds.toFixed(2)} CHF`, next && next.type !== 'note' && `Ensuite : ${next.title}${next.type === 'train' ? ` à ${clock(next.start)}` : ''}`];
+  return { key: `${item.id}:bienvenue`, title: `Bienvenue à ${to}`, body: bits.filter(Boolean).join(' · ') };
+}
+// À bord : lever du jour après une nuit dans le train, et les deux plus beaux repères du trajet. Fonction pure.
+export function aboard(item, live, track, list, now) {
+  if (!track?.line || !item.stop) return [];
+  const { dep, arr } = lateOf(live), ride = timeline(item, track, dep, arr), from = +new Date(item.start) + dep * MIN, to = +new Date(item.stop) + arr * MIN, out = [];
+  if (now < from || now > to) return out;
+  const spot_ = (t) => pointAt(track.line, ride.cum, kmAt(ride.marks, t));
+  if (sunAlt(from, spot_(from)) < -6 && now - from > 60 * MIN && to - now > 20 * MIN && sunAlt(now, spot_(now)) >= -4 && sunAlt(now - 8 * MIN, spot_(now - 8 * MIN)) < -4) {
+    const first = (list || []).find((v) => v.km > kmAt(ride.marks, now) && v.side);
+    out.push({ key: `${item.id}:jour`, title: 'Le jour se lève', body: `${first ? `Bientôt ${first.name}. ` : ''}Arrivée à ${clock(item.stop, arr)}.`, view: 'window' });
+  }
+  const best = [...(list || [])].filter((v) => v.score >= 6 && v.side && v.km < ride.cum.at(-1) - 5).sort((a, b) => b.score - a.score), two = [];
+  for (const v of best) { if (two.length < 2 && !two.some((x) => Math.abs(x.km - v.km) < 25)) two.push(v); }
+  for (const v of two) {
+    const at = timeAt(ride.marks, v.km), left = at - now;
+    if (left > 0 && left <= 6 * MIN && sunAlt(at, spot_(at)) > -2) out.push({ key: `${item.id}:vue:${Math.round(v.km)}`, title: `${v.name}, à ${v.side}`, body: `Dans ${Math.max(1, Math.round(left / MIN))} min, côté ${v.side} dans le sens de la marche`, view: 'window' });
+  }
+  return out;
+}
+// Minuit du 31, à l'heure de l'endroit. Fonction pure.
+export function newYear(items, now) {
+  const last = items.filter((i) => i.start && +new Date(i.start) <= now).sort((a, b) => new Date(a.start) - new Date(b.start)).at(-1), next = items.some((i) => i.start && +new Date(i.start) > now);
+  if (!last || !next) return null;
+  const first = items.filter((i) => i.start).sort((a, b) => new Date(a.start) - new Date(b.start))[0], offset = (z) => (Number(z.slice(1, 3)) * 60 + Number(z.slice(4, 6))) * (z[0] === '-' ? -1 : 1);
+  const zone = (last.stop && +new Date(last.stop) <= now ? last.stop : last.start).slice(16), here = new Date(now + offset(zone) * MIN).toISOString();
+  if (here.slice(5, 10) !== '01-01' || here.slice(11, 13) !== '00' || Number(here.slice(14, 16)) > 7) return null;
+  return { key: `${here.slice(0, 4)}:nouvelan`, title: 'Bonne année !', body: `Il est minuit, ${here.slice(0, 4)} commence ici.${offset(first.start.slice(16)) - offset(zone) === 60 ? ' À la maison, ça fait déjà une heure.' : ''}` };
+}
+
 // Une fois par heure : réponses périmées, sessions finies, vieux envois.
 async function tidy(env, now) {
   await env.DB.batch([
@@ -269,6 +315,7 @@ async function pass(env, t, trip, subs, now, who = 'owner') {
   await trace(env, trip, now, t).catch((e) => console.error('tracé', e.message));
   await weather(env, trip, now, t).catch((e) => console.error('météo', e.message));
   await geocode(env, trip, now, t).catch((e) => console.error('geo', e.message));
+  await vues(env, trip, now, t).catch((e) => console.error('fenêtre', e.message));
   const list = trip.items.filter((i) => i.start).sort((a, b) => new Date(a.start) - new Date(b.start));
   const tell = async (m, item, cars) => {
     const first = await env.DB.prepare('INSERT OR IGNORE INTO tp_sent (k, at) VALUES (?, ?)').bind(`${item?.start || ''}|${t === 'main' ? '' : `${t}.`}${m.key}${m.only ? `:${m.only}` : ''}`, now).run();
@@ -276,11 +323,13 @@ async function pass(env, t, trip, subs, now, who = 'owner') {
     await Promise.allSettled(subs.filter((s) => !m.only || s.who === m.only).map((s) => {
       const p = m.seat && item.seats?.[s.who], sector = p && m.key.endsWith(':15') && cars?.find((c) => c.n === String(p.coach))?.s;
       const seat = p ? ` · ${sector ? `Secteur ${sector}, voiture` : 'Voiture'} ${p.coach}, ${p.room ? `cabine ${p.room}` : `place ${p.seat}`}` : '';
-      return send(env, s, { title: m.title, body: m.body + seat, tag: m.key, item: item?.id });
+      return send(env, s, { title: m.title, body: m.body + seat, tag: m.key, item: item?.id, view: m.view });
     }));
   };
   const bases = {};
   for (const i of list) if (gates(i) && +new Date(i.start) > now && i.start && new Date(i.start) - now < 24 * 60 * MIN) bases[i.id] = await leaveBase(env, trip, i, t, now, who);
+  const party = newYear(trip.items, now);
+  if (party) await tell(party, null);
   const soon = eve(trip.items, now);
   if (soon) {
     const first = trip.items.find((i) => i.title === soon.body && i.path), sky = first && ((await getJson(env, kk(t, 'meteo'))) || {})[spot(first.path.at(-1))]?.days?.[first.day];
@@ -306,6 +355,14 @@ async function pass(env, t, trip, subs, now, who = 'owner') {
     const seen = async (i) => (i?.type === 'train' ? (await getJson(env, `live:${i.key || i.id}`))?.data : null);
     const direct = (a, b) => a?.type === 'train' && b?.type === 'train' && real.indexOf(b) === real.indexOf(a) + 1 && new Date(b.start) - new Date(a.stop) < 90 * MIN;
     const { out, state } = plan(item, next, live, JSON.parse(before || 'null'), now, { prev, prevLive: await seen(prev), nextLive: await seen(next), direct: direct(prev, item), directNext: direct(item, next), track: item.type === 'train' && now >= start ? (await getJson(env, kk(t, 'tracks')))?.[item.id] : null });
+    if (item.type === 'train' && item.stop && now >= start) {
+      const tracks = (await getJson(env, kk(t, 'tracks'))) || {};
+      out.push(...aboard(item, live, tracks[item.id], (await getJson(env, kk(t, 'vues')))?.[item.id]?.list, now));
+      if (now > stop && now < stop + 180 * MIN) {
+        const trains = list.filter((i) => i.type === 'train' && i.stop).map((i) => ({ item: i, ...carbon(i, tracks[i.id]) })), hi = welcome(item, next, live, now, { trains: trains.every((x) => x.km) ? trains : [] });
+        if (hi) out.push(welcome(item, next, live, now, { sky: item.path && (await skyAt(env, item.path.at(-1).slice(0, 2).join(), now).catch(() => null)), fx: await getJson(env, 'fx:live'), trains: trains.every((x) => x.km) ? trains : [] }));
+      }
+    }
     // Secteur du quai, seulement pour le rappel des 15 min.
     const cars = item.seats && out.some((m) => m.key.endsWith(':15')) ? (await rameOf(env, item, who).catch(() => []))[0]?.cars : null;
     for (const m of [...out, ...resNotes(item, live, now)]) await tell(m, item, cars);

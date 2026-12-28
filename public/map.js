@@ -154,5 +154,5 @@ export const locate = (p, old = false) => map && set('me', p ? [point(p, { old }
 export function fit(points, tight) {
   if (!map || !points.length) return;
   const lon = points.map((p) => p[1]), lat = points.map((p) => p[0]);
-  map.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], { padding: tight ? { top: 34, bottom: 64, left: 44, right: 44 } : { top: 60, bottom: 175, left: 60, right: 95 }, maxZoom: 16, duration: tight || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 500 });
+  map.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], { padding: tight ? { top: 34, bottom: 64, left: 44, right: 44 } : { top: 110, bottom: 175, left: 60, right: 95 }, maxZoom: 16, duration: tight || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 500 });
 }
