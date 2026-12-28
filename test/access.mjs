@@ -36,7 +36,7 @@ t('un refus ne dit jamais ce qui est faux', refus.size === 1, refus.size);
 sql("DELETE FROM tp_rate"); let last; for (let k = 0; k < 17; k++) last = await login('z@example.ch', 'x'); t('blocage après 15 essais', /Trop d’essais/.test(last.text)); t('bloqué même avec le bon code', (await login(MAIL.owner, CODE.owner)).status !== 303); sql("DELETE FROM tp_rate");
 
 // 2. rôle × adresse × méthode
-const READ = ['me', 'rame/x1', 'live/x1', 'board/x1', 'stops/x1', 'places', 'routes', 'way', 'shape', 'near', 'metro', 'trains', 'sky', 'quota'], PRIVATE = ['fx', 'leave', 'trips', 'trips/abcdefgh', 'access', 'people', 'file/dc/0', 'push', 'rtt', 'docs/dc', 'docs', 'costs', 'costs/k', 'access', 'wipe', 'trip', 'nimporte'];
+const READ = ['me', 'rame/x1', 'live/x1', 'board/x1', 'stops/x1', 'places', 'routes', 'way', 'shape', 'near', 'metro', 'trains', 'train', 'sky', 'quota'], PRIVATE = ['fx', 'leave', 'trips', 'trips/abcdefgh', 'access', 'people', 'file/dc/0', 'push', 'rtt', 'docs/dc', 'docs', 'costs', 'costs/k', 'access', 'wipe', 'trip', 'nimporte'];
 const call = (path, method, cookie, headers = { 'X-App': '1' }) => fetch(`${B}/api/${path}`, { method, redirect: 'manual', headers: { ...(cookie ? { Cookie: cookie } : {}), ...headers }, ...(method === 'GET' || method === 'HEAD' ? {} : { body: '{}' }) });
 for (const path of [...READ, ...PRIVATE]) for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']) {
   for (const cookie of [null, 'tp_s=faux', `tp_s=${'a'.repeat(32)}`, `rv_s=${S.owner.split('=')[1]}`]) { const r = await call(path, method, cookie); t(`anonyme ${method} ${path}`, r.status === 401, r.status); }

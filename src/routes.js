@@ -187,6 +187,15 @@ export async function leaveBy(a, b, goal, zone, now = Date.now()) {
   const drawn = r ? await shape(at(a), at(b), r.start).catch(() => []) : [];
   return r ? { lines: drawn.map((l) => ({ mode: l.mode, line: thin(decode(l.g, l.p), 0.0001, 5) })), go: r.start, come: r.stop, min: Math.round((new Date(r.stop) - new Date(r.start)) / 60000), legs: r.legs.filter((l) => l.mode !== 'walk').map((l) => ({ mode: l.mode, line: l.line })), at: now } : null;
 }
+// Fiche d'un train croisé en route : origine, arrêts, retards, quais, messages.
+export function trainCard(leg) {
+  const stops = [leg.from, ...(leg.intermediateStops || []), leg.to].map((s, n, all) => {
+    const last = n === all.length - 1, at = last ? s.arrival : s.departure || s.arrival, was = last ? s.scheduledArrival : s.scheduledDeparture || s.scheduledArrival;
+    return { name: clean(s.name), at, time: local(was || at, s.tz).slice(11, 16), late: Math.round((new Date(at) - new Date(was || at)) / 60000) || 0, quay: quayOf(s.track), off: !!s.cancelled };
+  });
+  return { op: String(leg.agencyName || '').replace(/^SNCF VOYAGEURS$/, 'SNCF'), live: !!leg.realTime, stops, notes: [...new Set((leg.alerts || []).map((a) => a.descriptionText || a.headerText).filter(Boolean))].slice(0, 2).map((t) => t.slice(0, 400)) };
+}
+export const trainInfo = async (id) => trainCard((await ask('/v5/trip', { tripId: id, language: 'fr' }, 60)).legs[0]);
 // Tracé d'un trajet trouvé dans la recherche, décodé par le téléphone.
 export async function shape(from, to, start) {
   const t = +new Date(start), its = (await ask('/v5/plan', { fromPlace: from, toPlace: to, time: new Date(t).toISOString(), numItineraries: '5', ...FEET }, 300)).itineraries || [];

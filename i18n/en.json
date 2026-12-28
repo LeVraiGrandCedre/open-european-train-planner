@@ -575,5 +575,21 @@
  "Trains autour": "Trains nearby",
  "Vitesse et trains autour": "Speed and trains nearby",
  "Plus": "More",
- "Trains indisponibles": "Trains unavailable"
+ "Trains indisponibles": "Trains unavailable",
+ "d’un moment à l’autre": "any moment now",
+ "déjà croisé": "already passed",
+ "en face": "oncoming",
+ "à ta {0}": "to your {0}",
+ "à {0} dans le sens de la marche": "to the {0}, facing forward",
+ "droite": "right",
+ "gauche": "left",
+ "Tous les trains": "All trains",
+ "{0} km/h de moyenne ici": "averaging {0} km/h here",
+ "{0} de retard": "{0} late",
+ "Pas de suivi en direct, horaire prévu": "No live tracking, scheduled times",
+ ", vers {0}": ", around {0}",
+ "Regarde {0} : {1} passe d’un moment à l’autre": "Look {0}: {1} passes any moment now",
+ "Touche un train pour ses arrêts et son retard. Positions estimées d’après l’horaire : un croisement peut arriver 2 ou 3 min plus tôt ou plus tard, et ne dure que 2 ou 3 secondes à grande vitesse.": "Tap a train for its stops and delay. Positions are estimated from timetables: a train may pass 2 or 3 min earlier or later, and at high speed it only takes 2 or 3 seconds.",
+ "Train inconnu": "Unknown train",
+ "Détails indisponibles": "Details unavailable"
 }

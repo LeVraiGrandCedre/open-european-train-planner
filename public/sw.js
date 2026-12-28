@@ -1,7 +1,7 @@
 // Hors ligne d'abord. On ne garde que les réponses signées par notre serveur (en-tête X-App),
 // pour qu'un portail Wi-Fi de gare ou d'hôtel ne puisse pas remplacer le carnet.
 // Tout changement de l'interface demande de changer VERSION : les téléphones se mettent alors à jour d'un bloc.
-const VERSION = '1.3';
+const VERSION = '1.4';
 const SHELL = 'tp-shell-v1', DATA = 'tp-data-v1';
 const STATIC = ['app.js', 'map.js', 'calc.js', 'gare.js', 'zip.js', 'app.css', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/maplibre.js', 'vendor/maplibre-worker.js', 'vendor/maplibre.css']
   .map((f) => `/${f}`)

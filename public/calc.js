@@ -51,6 +51,23 @@ export function shotAt(t, at, step, now) {
   const f = Math.max(0, Math.min(t.pts.length - 1, (now - at) / step)), n = Math.min(t.pts.length - 2, Math.floor(f)), u = f - n;
   return [0, 1].map((k) => t.pts[n][k] + u * (t.pts[n + 1][k] - t.pts[n][k]));
 }
+// Dans combien de temps on se croise : je garde ma vitesse, l'autre suit ses instantanés. Négatif : c'est déjà fait.
+function meetIn(gap, kmh, t, line, cum, data, now) {
+  if (kmh + t.kmh < 20) return null;
+  if (gap > 0) {
+    const end = data.at + data.step * (t.pts.length - 1); let last = gap, km0 = project(line, cum, shotAt(t, data.at, data.step, now)).km - gap;
+    for (let at = now + data.step; at <= end; at += data.step) {
+      const g = project(line, cum, shotAt(t, data.at, data.step, at)).km - km0 - (kmh * (at - now)) / 3600e3;
+      if (g <= 0) return at - now - data.step + (data.step * last) / (last - g);
+      last = g;
+    }
+  }
+  return (gap / (kmh + t.kmh)) * 3600e3;
+}
+// L'heure est à une ou deux minutes près : on regarde un peu avant et un peu après.
+export const passing = (meet) => meet != null && meet < 90000 && meet > -150000;
+// Le train d'en face passe à droite là où on roule à gauche (France, Belgique, Suisse, Grande-Bretagne, Italie), à gauche ailleurs.
+export const oncomingSide = (p) => ((p[1] > 7.75 && p[0] > 47.6) || (p[1] > 6.2 && p[0] > 49.45) || (p[1] > 9.6 && p[0] > 46.8) || (p[0] > 51.45 && p[1] > 3.3) || (p[0] < 42.4 && p[1] < 3.3) || p[1] > 14 ? 'left' : 'right');
 // Ceux qui roulent sur ma voie ou celle d'à côté : devant (km > 0) ou derrière, même sens ou en face, et quand on se croise.
 export function onLine(line, cum, km, kmh, data, now, skip = () => false) {
   const out = [];
@@ -60,7 +77,7 @@ export function onLine(line, cum, km, kmh, data, now, skip = () => false) {
     if (a.off > 0.9 || c.off > 0.9 || b.off > 25 || Math.abs(b.km - a.km) < 0.3) continue;
     const same = b.km > a.km, gap = c.km - km;
     if (Math.abs(gap) < 0.4 && same) continue;
-    out.push({ ...t, same, gap, meet: !same && gap > 0 && kmh + t.kmh > 20 ? (gap / (kmh + t.kmh)) * 3600e3 : null });
+    out.push({ ...t, same, gap, meet: same ? null : meetIn(gap, kmh, t, line, cum, data, now) });
   }
   // Une même rame publiée deux fois se suit elle-même à moins de 5 km : on n'en garde qu'une.
   return out.sort((x, y) => y.gap - x.gap).filter((t, n, all) => !all.slice(0, n).some((o) => o.same === t.same && o.kmh > 120 && Math.abs(o.gap - t.gap) < 5));

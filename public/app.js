@@ -1,7 +1,7 @@
 import { unzip } from '/zip.js';
 import * as carte from '/map.js';
 import { plan, gareOf } from '/gare.js';
-import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, carbon, resState, legLate, weatherPlaces, spot, gates, leaveState, rideText, speedOf, topSpeed, shotAt, onLine } from '/calc.js';
+import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, carbon, resState, legLate, weatherPlaces, spot, gates, leaveState, rideText, speedOf, topSpeed, shotAt, onLine, passing, oncomingSide } from '/calc.js';
 
 const $ = (s) => document.querySelector(s);
 const main = $('#main');
@@ -602,28 +602,63 @@ function others(i) {
   const mine = digits(split(i)[1] || i.title), hs = near_.wide && fastRuns(rideOf(i), me.tracks[i.id].fast).some((f) => m.km >= f.a && m.km < f.b);
   return { m, list: onLine(m.line, m.cum, m.km, m.kmh, d, Date.now(), (t) => (mine && digits(t.name) === mine) || Math.abs(Date.parse(t.start) - startOf(i)) < 1000 || (hs && t.kind !== 'tgv')) };
 }
-const trainDots = (i) => { const o = others(i), d = near_?.data; if (!d || Date.now() - d.at > 5 * MIN) return []; const on = new Map((o?.list || []).map((t) => [t.start + t.name, t.same ? 'same' : 'face'])), mine = i && digits(split(i)[1] || i.title); return d.trains.filter((t) => !(mine && digits(t.name) === mine)).map((t) => [...shotAt(t, d.at, d.step, Date.now()), t.name, on.get(t.start + t.name) || 'other']); };
+const trainDots = (i, sel) => { const o = others(i), d = near_?.data; if (!d || Date.now() - d.at > 5 * MIN) return []; const on = new Map((o?.list || []).map((t) => [t.start + t.name, t.same ? 'same' : 'face'])), mine = i && digits(split(i)[1] || i.title); return d.trains.filter((t) => !(mine && digits(t.name) === mine)).map((t) => [...shotAt(t, d.at, d.step, Date.now()), t.name, sel && t.id === sel ? 'sel' : on.get(t.start + t.name) || 'other', t.id]); };
 function trainsView(i, host) {
   const map_ = h('div', { class: 'tmap' }), head = h('p', { class: 'tmeet', role: 'status' }), list = h('ol', { class: 'tline' });
   host.replaceChildren(map_, head, list);
-  let shown = false;
-  const row = (t) => h('li', { class: t.same ? 'same' : 'face' }, h('i', {}, icon('arrow', t.same ? 0 : 180)), h('span', {}, h('b', {}, t.name), h('small', {}, [`vers ${t.to.replace(/ (Gare|Bahnhof|Underground Station).*$/, '')}`, t.late > 0 && `+${t.late} min`].filter(Boolean).join(' · '))), h('span', { class: 'mins' }, h('b', {}, Math.abs(t.gap) > 20 ? `${Math.round(Math.abs(t.gap))} km` : far(Math.abs(t.gap))), h('small', {}, t.meet != null ? t.meet < MIN ? 'on se croise' : `en face dans ${span(t.meet)}` : t.gap > 0 ? 'devant' : 'derrière')));
+  let shown = false, sel = null, info = null, order = '';
+  const side = (t) => (t.same ? t.gap > 0 ? 'devant' : 'derrière' : passing(t.meet) ? 'd’un moment à l’autre' : t.gap <= 0 ? 'déjà croisé' : t.meet == null ? 'en face' : `en face dans ${span(t.meet)}`);
+  // De quel côté regarder : à droite du train en France ou en Angleterre, donc à gauche pour qui est assis dos à la marche.
+  const look = (p) => { const s = seatOf(i)?.seat, f = s ? facing(i, s) : null, right = oncomingSide(p) === 'right'; return f ? `à ta ${right === (f === 'avant') ? 'droite' : 'gauche'}` : `à ${right ? 'droite' : 'gauche'} dans le sens de la marche`; };
+  const dist = (t) => (Math.abs(t.gap) > 20 ? `${Math.round(Math.abs(t.gap))} km` : far(Math.abs(t.gap)));
+  // Les lignes restent en place et seuls leurs chiffres changent : sinon un doigt posé tomberait à côté.
+  const rows = new Map();
+  const row = (t) => {
+    const k = t.start + t.name; let x = rows.get(k);
+    if (!x) { const km = h('b', {}), when = h('small', {}); x = { km, when, el: h('li', { class: t.same ? 'same' : 'face' }, h('button', { onclick: () => choose(t.id) }, h('i', {}, icon('arrow', t.same ? 0 : 180)), h('span', {}, h('b', {}, t.name), h('small', {}, [`vers ${t.to.replace(/ (Gare|Bahnhof|Underground Station).*$/, '')}`, t.late > 0 && h('em', {}, `+${span(t.late * MIN)}`)].filter(Boolean).flatMap((q, n) => (n ? [' · ', q] : [q])))), h('span', { class: 'mins' }, km, when))) }; rows.set(k, x); }
+    x.km.textContent = dist(t); x.when.textContent = side(t); return x.el;
+  };
+  async function choose(id) {
+    if (!id) return;
+    sel = id; info = null; order = ''; paint();
+    try { const d = await api(`train?${new URLSearchParams({ id })}`); if (sel === id) { info = d; order = ''; paint(); } } catch (e) { if (sel === id) { info = { error: e.message }; order = ''; paint(); } }
+  }
+  const leave_ = () => { sel = info = null; order = ''; list.scrollTop = 0; paint(); };
+  // Fiche d'un train : d'où il vient, où il va, ses arrêts.
+  function card(t, on_) {
+    const st = info?.stops, now = Date.now(), at = st ? st.findLastIndex((x) => new Date(x.at) <= now) : -1, late_ = st ? (st[Math.min(st.length - 1, at + 1)].late) : t.late;
+    return [h('li', { class: 'tback' }, h('button', { onclick: leave_ }, icon('next'), 'Tous les trains')),
+      h('li', { class: 'tcard' }, h('h3', {}, t.name), h('p', {}, st ? `${st[0].name} → ${st.at(-1).name}` : `vers ${t.to}`), h('small', {}, [info?.op && !t.name.startsWith(info.op) && info.op, t.kmh > 0 && `${t.kmh} km/h de moyenne ici`].filter(Boolean).join(' · ')),
+        h('p', { class: 'tnow' }, late_ > 0 ? h('em', {}, `${span(late_ * MIN)} de retard`) : info?.live || t.live ? 'À l’heure' : 'Pas de suivi en direct, horaire prévu', on_ && h('span', { class: 'tside' })),
+        info?.error ? h('p', { class: 'said' }, info.error) : !st && h('p', { class: 'said' }, 'Chargement…'),
+        st && h('ol', { class: 'tstops' }, st.map((x, n) => h('li', { class: n <= at ? 'gone' : n === at + 1 ? 'next' : null }, h('time', {}, x.time, x.late > 0 && h('em', {}, `+${x.late}`)), h('span', {}, x.off ? h('s', {}, x.name) : x.name), x.quay && h('small', {}, `quai ${x.quay}`)))),
+        info?.notes?.map((n) => h('p', { class: 'tnote' }, n)))];
+  }
   const paint = async () => {
     await loadTrains(i);
     if (!list.isConnected) return;
-    const o = others(i), dots = trainDots(i);
+    const o = others(i), dots = trainDots(i, sel);
     if (!shown && dots.length) {
-      shown = true; const m = o?.m, c = m?.p || pos; carte.mount(map_, true);
+      shown = true; const m = o?.m, c = m?.p || pos; carte.mount(map_, true); carte.tapTrain(choose);
       const line = m?.line || [], close = c ? line.filter((p) => vector(p, c).km < (near_.wide ? 45 : 18)) : line;
-      carte.show({ lines: line.length ? [line] : [], calls: [], stops: [], train: c, me: null, focus: close.length > 1 ? close : dots.map((d) => d.slice(0, 2)), tight: true }, true).then(() => carte.others(trainDots(i))).catch(() => map_.remove());
+      carte.show({ lines: line.length ? [line] : [], calls: [], stops: [], train: c, me: null, focus: close.length > 1 ? close : dots.map((d) => d.slice(0, 2)), tight: true }, true).then(() => carte.others(trainDots(i, sel))).catch(() => map_.remove());
     } else if (shown) { carte.others(dots); if (o) carte.train(o.m.p); }
-    if (!o) { head.textContent = !navigator.onLine ? 'Il faut du réseau pour voir les autres trains.' : near_?.error || (near_?.data ? 'Ta position sur la ligne n’est pas encore connue.' : 'Recherche des trains…'); return list.replaceChildren(); }
-    const meet = o.list.filter((t) => t.meet != null).sort((a, b) => a.meet - b.meet)[0], ahead = o.list.filter((t) => t.gap > 0), behind = o.list.filter((t) => t.gap <= 0 && t.same);
-    head.textContent = meet && meet.meet < 15 * MIN ? meet.meet < MIN ? `Regarde dehors : ${meet.name} arrive en face` : `${meet.name} en face dans ${span(meet.meet)} environ` : o.list.length ? 'Personne en face pour l’instant' : 'Aucun autre train repéré sur ta ligne';
-    list.replaceChildren(...ahead.slice(-6).map(row), h('li', { class: 'mine' }, h('i', {}), h('span', {}, h('b', {}, split(i)[1] || split(i)[0]), h('small', {}, 'Toi'))), ...behind.slice(0, 3).map(row), h('li', { class: 'note' }, 'Positions estimées d’après l’horaire et les retards annoncés.'));
+    if (sel) {
+      const t = near_?.data?.trains.find((x) => x.id === sel), on_ = o?.list.find((x) => x.id === sel);
+      if (!t) return leave_();
+      if (order !== sel) { order = sel; list.replaceChildren(...card(t, on_)); head.hidden = true; list.scrollTop = 0; const d = shotAt(t, near_.data.at, near_.data.step, Date.now()), m = o?.m?.p || pos; if (m) carte.fit([m, d], true); }
+      const e = list.querySelector('.tside'); if (e && on_) e.textContent = `${dist(on_)}, ${side(on_)}${on_.meet > MIN ? `, vers ${hm(new Date(Date.now() + on_.meet - new Date().getTimezoneOffset() * MIN).toISOString())}` : ''}`;
+      return;
+    }
+    head.hidden = false;
+    if (!o) { head.textContent = !navigator.onLine ? 'Il faut du réseau pour voir les autres trains.' : near_?.error || (near_?.data ? 'Ta position sur la ligne n’est pas encore connue.' : 'Recherche des trains…'); order = ''; return list.replaceChildren(); }
+    const meet = o.list.filter((t) => t.meet != null).sort((a, b) => a.meet - b.meet).find((t) => t.meet > -150000), ahead = o.list.filter((t) => t.gap > 0).slice(-6), behind = o.list.filter((t) => t.gap <= 0 && (t.same || t.gap > -15)).slice(0, 4);
+    head.textContent = meet && meet.meet < 15 * MIN ? passing(meet.meet) ? `Regarde ${look(o.m.p)} : ${meet.name} passe d’un moment à l’autre` : `${meet.name} en face dans ${span(meet.meet)} environ` : o.list.length ? 'Personne en face pour l’instant' : 'Aucun autre train repéré sur ta ligne';
+    const k = [...ahead, null, ...behind].map((t) => (t ? t.start + t.name : '|')).join(), els = [ahead.map(row), behind.map(row)];
+    if (k !== order) { order = k; list.replaceChildren(...els[0], h('li', { class: 'mine' }, h('i', {}), h('span', {}, h('b', {}, split(i)[1] || split(i)[0]), h('small', {}, 'Toi'))), ...els[1], h('li', { class: 'note' }, 'Touche un train pour ses arrêts et son retard. Positions estimées d’après l’horaire : un croisement peut arriver 2 ou 3 min plus tôt ou plus tard, et ne dure que 2 ou 3 secondes à grande vitesse.')); }
   };
   paint(); const timer = setInterval(() => !document.hidden && paint(), 1000);
-  return () => { clearInterval(timer); if (shown) carte.others([]); };
+  return () => { clearInterval(timer); carte.tapTrain(null); if (shown) carte.others([]); };
 }
 function cockpit(i, tab_ = 'speed') {
   const dlg = $('#vite'), body = $('#vtbody'), home_ = $('.mapbox')?.parentNode; let stop = null;

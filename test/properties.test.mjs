@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import fc from 'fast-check';
 import * as calc from '../public/calc.js';
 import { unzip } from '../public/zip.js';
-import { local, thin, latest } from '../src/routes.js';
+import { local, thin, latest, trainCard } from '../src/routes.js';
 import { fields, matchTrip } from '../src/live.js';
 import { leaveNotes, resNotes, plan, eve, clock, legsToTrace } from '../src/notify.js';
 import { daily, zoneOf } from '../src/weather.js';
@@ -23,7 +23,7 @@ const cost = fc.record({ chf: fc.integer({ min: 1, max: 5_000_000 }).map((n) => 
 const costs = fc.array(cost, { maxLength: 60 });
 import { gareOf, quayKeys, GARES } from '../public/gare.js';
 import { londonLines, otherLines, inLondon } from '../src/metro.js';
-import { unpack, shots, pick } from '../src/trains.js';
+import { unpack, shots, pick, run } from '../src/trains.js';
 import { existsSync, readFileSync } from 'node:fs';
 test('dépenses : ce que l’un doit est exactement ce que l’autre attend', () => check(fc.property(costs, (c) => { assert.equal(calc.balance(c, 'owner') + calc.balance(c, 'partner'), 0); })));
 test('dépenses : l’ordre de saisie ne change rien', () => check(fc.property(costs, (c) => { assert.equal(calc.balance(c, 'owner'), calc.balance([...c].reverse(), 'owner')); })));
@@ -351,7 +351,18 @@ test('Trains autour : positions, sens, croisement, doublons', () => {
   assert.deepEqual(list.map((t) => t.name).sort(), ['Eurostar 1', 'Eurostar 2', 'Eurostar 3']);
   const o = calc.onLine(line, cum, L / 2, L, { at: now, step: 30000, trains: list }, now); // moi : au milieu, vers le nord
   assert.deepEqual(o.map((t) => [t.name, t.same, t.gap > 0]), [['Eurostar 1', true, true], ['Eurostar 2', false, true], ['Eurostar 3', true, false]]);
-  assert.ok(Math.abs(o[1].meet / 60000 - 5) < 0.2, String(o[1].meet)); // 1/6 de la ligne à refermer à deux fois la vitesse
+  assert.ok(Math.abs(o[1].meet / 60000 - 5) < 0.5, String(o[1].meet)); // 1/6 de la ligne à refermer à deux fois la vitesse
   assert.equal(calc.onLine(line, cum, L / 2, L, { at: now, step: 30000, trains: list }, now, (t) => t.name === 'Eurostar 2').length, 2);
   const far = pick([seg('EST 9', [49, 4], [51, 4], -30, 30)], [50, 2], 200, now); assert.equal(calc.onLine(line, cum, L / 2, L, { at: now, step: 30000, trains: far }, now).length, 0);
+});
+test('Fiche d’un train : retards, quais, message', () => {
+  const s = (name, dep, was, x = {}) => ({ name, tz: 'Europe/Paris', departure: dep, scheduledDeparture: was, ...x });
+  const c = trainCard({ agencyName: 'SNCF VOYAGEURS', realTime: true, from: s('Lille', '2027-05-12T08:10:00Z', '2027-05-12T08:00:00Z', { track: '7' }), intermediateStops: [s('Arras', '2027-05-12T08:40:00Z', '2027-05-12T08:30:00Z', { cancelled: true })], to: { name: 'Paris', tz: 'Europe/Paris', arrival: '2027-05-12T09:00:00Z', scheduledArrival: '2027-05-12T09:00:00Z' }, alerts: [{ headerText: 'Travaux' }, { headerText: 'Travaux' }] });
+  assert.deepEqual([c.op, c.live, c.notes, c.stops.map((x) => [x.name, x.time, x.late, x.quay, x.off])], ['SNCF', true, ['Travaux'], [['Lille', '10:00', 10, '7', false], ['Arras', '10:30', 10, null, true], ['Paris', '11:00', 0, null, false]]]);
+});
+test('Croisement : départ progressif, fenêtre, côté', () => {
+  check(fc.property(fc.integer({ min: 120, max: 9000 }), fc.integer({ min: 1000, max: 600000 }), (T, D) => { let last = 0; for (let k = 0; k <= 20; k++) { const f = run((T * k) / 20, T, D); assert.ok(f >= last - 1e-9 && f <= 1 + 1e-9, `${T} ${D} ${k} ${f}`); last = f; } close(run(T / 2, T, D), 0.5, 1e-6); close(last, 1, 1e-9); }), 500);
+  assert.ok(run(200, 1680, 98000) < 200 / 1680 / 2); // il sort lentement de la gare
+  assert.deepEqual([80000, -100000, 100000, -160000, null].map(calc.passing), [true, true, false, false, false]);
+  assert.deepEqual([[50, 3], [46.5, 6.6], [51.5, -0.1], [52.5, 13.4], [50.94, 6.96], [48.14, 11.56], [47.27, 11.4]].map(calc.oncomingSide), ['right', 'right', 'right', 'left', 'left', 'left', 'left']);
 });

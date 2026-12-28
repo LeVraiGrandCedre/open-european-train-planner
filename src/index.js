@@ -11,7 +11,7 @@ import { getLive, rameOf } from './notify.js';
 import { wind, around } from './clock.js';
 import { gates } from '../public/calc.js';
 import { metro, inLondon } from './metro.js';
-import { places, routes, walk, shape, nearby, leaveBy, COORD } from './routes.js';
+import { places, routes, walk, shape, nearby, leaveBy, trainInfo, COORD } from './routes.js';
 import { listCosts, saveCost, rates, lastRates } from './costs.js';
 import { skyAt } from './weather.js';
 import { setSite } from './config.js';
@@ -129,7 +129,7 @@ export async function handle(request, env, ctx) {
   }
 
   // ---- droits. Outils : toute personne connectée. Lecture : rôle sur ce voyage. Le reste : propriétaire.
-  const TOOLS = /^(places|routes|way|shape|near|metro|trains|sky|quota)$/, READ = /^(me|(live|board|stops|rame)\/[\w-]{1,60})$/, SELF = /^(push|trips|trips\/[a-z0-9]+|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|wipe)$/;
+  const TOOLS = /^(places|routes|way|shape|near|metro|trains|train|sky|quota)$/, READ = /^(me|(live|board|stops|rame)\/[\w-]{1,60})$/, SELF = /^(push|trips|trips\/[a-z0-9]+|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|wipe)$/;
   const t = url.searchParams.get('t') || 'main';
   if (!TRIP.test(t)) return fail('Introuvable', 404);
   const role = await roleOf(env, t, who, full);
@@ -269,6 +269,13 @@ export async function handle(request, env, ctx) {
     try { return json(path.endsWith('way') ? await walk(from, to) : await shape(from, to, time)); } catch (e) { console.error('chemin', e.message); return fail('Tracé indisponible', 502); }
   }
 
+  if (path === '/api/train' && method === 'GET') {
+    const id = url.searchParams.get('id') || '';
+    if (!/^\d{8}_\d\d:\d\d_.{3,180}$/.test(id)) return fail('Train inconnu');
+    if (!(await hit(env, `voyage:trains:${who}`, 90, 3600))) return fail('Trop de demandes, réessaie plus tard', 429);
+    if (!(await spend(env, who, 'eu', 1))) return fail(FULL, 429);
+    try { return json(await trainInfo(id)); } catch (e) { console.error('train', e.message); return fail('Détails indisponibles', 502); }
+  }
   if (path === '/api/trains' && method === 'GET') {
     const at = url.searchParams.get('at') || '';
     if (!COORD.test(at)) return fail('Position invalide');
