@@ -2,10 +2,10 @@
 import { rates } from './costs.js';
 import { PEOPLE, schema, getKv, setKv, getJson, loadPeople, getTrip, kk } from './store.js';
 import { liveFor, formations } from './live.js';
-import { places, sameTrain, legsLive, trackOf, transfer } from './routes.js';
+import { places, sameTrain, legsLive, trackOf, transfer, leaveBy } from './routes.js';
 import { weather } from './weather.js';
 import { fastOf, eurostar } from './highspeed.js';
-import { spot, resState, legLate, timeline, fastRuns } from '../public/calc.js';
+import { spot, resState, legLate, timeline, fastRuns, gates, hm, rideText } from '../public/calc.js';
 import { send } from './push.js';
 import { spend } from './budget.js';
 import { agent, setSite } from './config.js';
@@ -60,6 +60,27 @@ export function resNotes(item, live, now) {
   return out;
 }
 
+// Eurostar : quand partir vers les contrôles, d'après le dernier trajet calculé. Fonction pure.
+export function leaveNotes(item, way, now) {
+  const g = gates(item), go = +new Date(way?.go);
+  if (!g || !go || way.k !== item.start || now >= g.due) return [];
+  const left = Math.round((go - now) / MIN), ride = rideText(way.legs), body = [ride && `${ride}, ${way.min} min`, `contrôles à ${g.dueText}`, `fermeture ${g.closeText}`].filter(Boolean).join(' · ');
+  if (way.legs.every((l) => l.mode === 'walk') && way.min < 6) return []; // déjà sur place
+  if (left > 5 && left <= 20) return [{ key: `${item.id}:pars20`, title: `Pars dans ${left} min pour l’Eurostar`, body }];
+  return left <= 0 && left > -30 ? [{ key: `${item.id}:pars`, title: 'Pars maintenant pour l’Eurostar', body }] : [];
+}
+// Sans téléphone ouvert : trajet depuis la dernière gare ou l'hôtel du programme.
+async function leaveBase(env, trip, item, tid, now, who) {
+  const key = kk(tid, `leave:${item.id}`), old = await getJson(env, key), start = +new Date(item.start), g = gates(item), age = now - (old?.at || 0);
+  if (old?.k === item.start && (now > g.goal || age < (start - now < 4 * 3600e3 ? 60 : 720) * MIN || now > +new Date(old.go) - 10 * MIN)) return old.go ? old : null;
+  const from = legsToTrace(trip, await getJson(env, kk(tid, 'geo'))).filter((x) => x.a && x.b === item.path?.[0]).at(-1)?.a;
+  if (!from || now > g.goal || !(await spend(env, who, 'eu', 3))) return null;
+  let w = null;
+  try { w = await leaveBy(from, item.path[0], g.goal, item.start.slice(16), now); } catch (e) { console.error('départ', e.message); }
+  await setKv(env, key, JSON.stringify({ at: now, ...w, k: item.start }));
+  return w && { ...w, k: item.start };
+}
+
 // Composition du jour : gardée 15 min, ou 2 min si elle n'est pas encore publiée.
 export async function rameOf(env, item, who = 'owner') {
   const k = `live:rame:${item.key || item.id}`, old = await getJson(env, k);
@@ -103,7 +124,7 @@ export function plan(item, next, live, state, now, around = {}) {
       // Correspondance directe qui se resserre à cause d'un retard : prévenir pendant le trajet.
       const room = Math.round((dep - landing) / MIN), planned = Math.round((start - new Date(prev.stop)) / MIN);
       if (around.direct && room < 5 && room < planned) out.push({ key: `${item.id}:corresp:${room < 0 ? 'manque' : 'court'}`, title: room < 0 ? 'Correspondance menacée' : `Correspondance en ${room} min`, body: text(`Arrivée ${clock(prev.stop, lateOf(prevLive).arr)}`, `départ ${clock(item.start, depDelay)}`, quay) });
-    } else if (item.live?.type === 'es') at('board', start - 75 * MIN, () => ({ title: 'Portiques dans 15 min', body: text(item.title, clock(item.start, -60)) }));
+    } else if (item.live?.type === 'es') at('board', start - 75 * MIN, () => ({ title: 'Passe les contrôles Eurostar', body: `Attendu à ${clock(item.start, -60)} · portiques fermés à ${clock(item.start, -30)}` }));
     else if (night) at('board', start - 45 * MIN, () => ({ title: 'Embarquement', body: text(item.title, quay), seat: true }));
     else at('60', dep - 60 * MIN, () => ({ title: `Départ dans ${left(dep)} min`, body: text(`${clock(item.start, depDelay)} ${item.from}`, quay) }));
     if (!busy) at('15', dep - 15 * MIN, () => ({ title: `Départ dans ${left(dep)} min`, body: text(`${clock(item.start, depDelay)} ${item.from}`, quay), seat: true }));
@@ -250,18 +271,22 @@ async function pass(env, t, trip, subs, now, who = 'owner') {
   await geocode(env, trip, now, t).catch((e) => console.error('geo', e.message));
   const list = trip.items.filter((i) => i.start).sort((a, b) => new Date(a.start) - new Date(b.start));
   const tell = async (m, item, cars) => {
-    const first = await env.DB.prepare('INSERT OR IGNORE INTO tp_sent (k, at) VALUES (?, ?)').bind(`${item?.start || ''}|${t === 'main' ? '' : `${t}.`}${m.key}`, now).run();
+    const first = await env.DB.prepare('INSERT OR IGNORE INTO tp_sent (k, at) VALUES (?, ?)').bind(`${item?.start || ''}|${t === 'main' ? '' : `${t}.`}${m.key}${m.only ? `:${m.only}` : ''}`, now).run();
     if (!first.meta.changes) return;
-    await Promise.allSettled(subs.map((s) => {
+    await Promise.allSettled(subs.filter((s) => !m.only || s.who === m.only).map((s) => {
       const p = m.seat && item.seats?.[s.who], sector = p && m.key.endsWith(':15') && cars?.find((c) => c.n === String(p.coach))?.s;
       const seat = p ? ` · ${sector ? `Secteur ${sector}, voiture` : 'Voiture'} ${p.coach}, ${p.room ? `cabine ${p.room}` : `place ${p.seat}`}` : '';
       return send(env, s, { title: m.title, body: m.body + seat, tag: m.key, item: item?.id });
     }));
   };
+  const bases = {};
+  for (const i of list) if (gates(i) && +new Date(i.start) > now && i.start && new Date(i.start) - now < 24 * 60 * MIN) bases[i.id] = await leaveBase(env, trip, i, t, now, who);
   const soon = eve(trip.items, now);
   if (soon) {
     const first = trip.items.find((i) => i.title === soon.body && i.path), sky = first && ((await getJson(env, kk(t, 'meteo'))) || {})[spot(first.path.at(-1))]?.days?.[first.day];
     await tell({ ...soon, body: sky ? `${soon.body} · ${sky.max}° à l’arrivée${sky.rain >= 1 ? ', pluie' : ''}` : soon.body }, null);
+    const euro = list.find((i) => bases[i.id]?.go && i.day === soon.key.slice(0, 10));
+    if (euro) await tell({ key: `${soon.key}:pars`, title: `Eurostar : pars à ${hm(bases[euro.id].go)} demain`, body: `Contrôles à ${gates(euro).dueText} · fermeture ${gates(euro).closeText}` }, euro);
     if (soon.pass) await tell({ key: `${soon.key}:pass`, title: 'Ticket Interrail de demain', body: 'À créer dans l’app avec du réseau.' }, null);
   }
   for (const [n, item] of list.entries()) {
@@ -271,6 +296,10 @@ async function pass(env, t, trip, subs, now, who = 'owner') {
     const far = start - now;
     const every = far > 180 * MIN ? 60 : Math.abs(far) < 30 * MIN ? 2 : 5;
     const live = item.live ? await getLive(env, item, every * MIN - 5000, who) : null;
+    if (gates(item)) for (const p of new Set(subs.map((s) => s.who))) {
+      const own = await getJson(env, kk(t, `leave:${item.id}:${p}`));
+      for (const m of leaveNotes(item, own?.k === item.start && own.at > now - 4 * 3600e3 ? own : bases[item.id], now)) await tell({ ...m, only: p }, item);
+    }
     if (far > 180 * MIN) continue;
     const before = await getKv(env, `note:${item.key || item.id}`);
     const real = list.filter((i) => i.type === 'train' ? i.stop : i.type !== 'note'), at = real.indexOf(item), next = real[at + 1], prev = real.slice(0, Math.max(at, 0)).filter((i) => i.type === 'train').at(-1);

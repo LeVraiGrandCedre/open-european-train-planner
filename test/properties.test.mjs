@@ -6,9 +6,9 @@ import crypto from 'node:crypto';
 import fc from 'fast-check';
 import * as calc from '../public/calc.js';
 import { unzip } from '../public/zip.js';
-import { local, thin } from '../src/routes.js';
+import { local, thin, latest } from '../src/routes.js';
 import { fields, matchTrip } from '../src/live.js';
-import { resNotes, plan, eve, clock, legsToTrace } from '../src/notify.js';
+import { leaveNotes, resNotes, plan, eve, clock, legsToTrace } from '../src/notify.js';
 import { daily, zoneOf } from '../src/weather.js';
 import { seal, goodEndpoint } from '../src/push.js';
 import { sane } from '../src/costs.js';
@@ -21,6 +21,9 @@ const close = (a, b, e) => assert.ok(Math.abs(a - b) <= e, `${a} ≠ ${b}`);
 // ================================================= dépenses
 const cost = fc.record({ chf: fc.integer({ min: 1, max: 5_000_000 }).map((n) => n / 100), payer: fc.constantFrom('owner', 'partner'), split: fc.constantFrom('both', 'owner', 'partner') });
 const costs = fc.array(cost, { maxLength: 60 });
+import { gareOf, quayKeys, GARES } from '../public/gare.js';
+import { londonLines, otherLines, inLondon } from '../src/metro.js';
+import { existsSync, readFileSync } from 'node:fs';
 test('dépenses : ce que l’un doit est exactement ce que l’autre attend', () => check(fc.property(costs, (c) => { assert.equal(calc.balance(c, 'owner') + calc.balance(c, 'partner'), 0); })));
 test('dépenses : l’ordre de saisie ne change rien', () => check(fc.property(costs, (c) => { assert.equal(calc.balance(c, 'owner'), calc.balance([...c].reverse(), 'owner')); })));
 test('dépenses : régler le solde remet à zéro', () => check(fc.property(costs, (c) => {
@@ -291,4 +294,34 @@ test('budget : Guest s’arrête le premier, Owner le dernier, jamais au-dessus 
   // Trains britanniques : 10 par minute au plus, et Owner passe encore quand Guest ne peut plus.
   const j = await drain('guest', 'rtt'); assert.ok(j <= 6); assert.equal(await spend(env, 'owner', 'rtt'), true);
   db.exec('UPDATE tp_rate SET reset_at = 0'); assert.equal(await spend(env, 'guest', 'ch'), true); assert.equal((await usage(env, 'guest')).find((q) => q.id === 'ch').used, 1);
+});
+test('Eurostar : heures du billet, départ conseillé, rappels', () => {
+  const e = { id: 'e', type: 'train', title: 'Eurostar 9999 · Paris → Londres', start: '2027-05-12T14:42+02:00' }, g = calc.gates(e), at = (x) => Date.parse(`2027-05-12T${x}+02:00`);
+  assert.deepEqual([g.goal, g.due, g.close, g.dueText, g.closeText], [at('13:27'), at('13:42'), at('14:12'), '13:42', '14:12']);
+  assert.equal(calc.gates({ ...e, title: 'Eurostar 9300 · Paris → Bruxelles' }), null); assert.equal(calc.gates({ ...e, title: 'TGV · Paris → Londres' }), null);
+  const r = (a, b, transfers = 0, cancelled = false) => ({ start: `2027-05-12T${a}+02:00`, stop: `2027-05-12T${b}+02:00`, transfers, legs: [{ mode: 'train', cancelled }] });
+  const list = [r('12:40', '13:00'), r('12:59', '13:15'), r('13:04', '13:26', 1), r('13:10', '13:30'), r('13:06', '13:20', 0, true)];
+  assert.equal(latest(list, g.goal, at('12:00')).start.slice(11, 16), '12:59'); assert.equal(latest(list, g.goal, at('13:08')), null);
+  const w = { go: '2027-05-12T12:59+02:00', min: 16, legs: [{ mode: 'train', line: 'D' }], k: e.start };
+  const s = (x, here) => calc.leaveState(e, w, at(x), here);
+  assert.deepEqual([s('12:00'), s('12:59'), s('13:20', true), s('14:12'), s('14:42'), calc.leaveState(e, null, at('12:00'))], ['wait', 'go', 'here', 'closed', null, 'plain']);
+  const n = (x, way = w) => leaveNotes(e, way, at(x)).map((m) => m.key);
+  assert.deepEqual([n('12:30'), n('12:40'), n('12:58'), n('12:59'), n('13:45'), n('12:59', { ...w, k: 'autre' }), n('12:59', null)], [[], ['e:pars20'], [], ['e:pars'], [], [], []]);
+});
+test('Gares : le bon plan, le bon quai', () => {
+  const id = (n, p) => gareOf(n, p)?.id;
+  assert.deepEqual([id('London St Pancras', [51.531, -0.1263]), id('London Kings Cross', [51.5309, -0.1233]), id('London Euston'), id('Paris', [48.8443, 2.3743]), id('Berlin Hbf'), id('Hamburg Hbf (S-Bahn)'), id('Frankfurt(Main)Hbf'), id('Praha hl.n.')], ['london-st-pancras', 'london-kings-cross', 'london-euston', 'paris-lyon', 'berlin', 'hamburg', 'frankfurt', 'praha']);
+  assert.deepEqual([id('Yverdon-les-Bains', [46.7816, 6.6410]), id('Euston Square'), id(''), id('Lausanne', [48.8, 2.3])], [undefined, undefined, undefined, undefined]);
+  assert.deepEqual([quayKeys('7', ['7', '17']), quayKeys('5AB', ['5']), quayKeys('8', ['8e', '8w', '18']), quayKeys('8E', ['8e', '8w']), quayKeys('99', ['9']), quayKeys(null, ['1']), quayKeys('A', ['A'])], [['7'], ['5'], ['8e', '8w'], ['8e'], [], [], ['A']]);
+  for (const g of Object.keys(GARES)) { const f = new URL(`../public/gares/${g}.svg`, import.meta.url); assert.ok(existsSync(f), g); assert.doesNotMatch(readFileSync(f, 'utf8'), /<script|onload|href|NaN/, g); }
+});
+test('Métros : directions, perturbations, trains passés ou supprimés', () => {
+  const now = Date.parse('2027-05-12T17:00:00Z'), a = (lineId, platformName, destinationName, m) => ({ lineId, platformName, destinationName: `${destinationName} Underground Station`, naptanId: 'x', stationName: 'Euston Underground Station', expectedArrival: new Date(now + m * 60000).toISOString() });
+  const l = londonLines([a('victoria', 'Southbound - Platform 6', 'Brixton', 4), a('victoria', 'Southbound - Platform 6', 'Brixton', 1), a('victoria', 'Northbound - Platform 3', 'Walthamstow Central', -2)], [{ id: 'victoria', name: 'Victoria', lineStatuses: [{ statusSeverity: 10 }] }, { id: 'central', name: 'Central', lineStatuses: [{ statusSeverity: 9, statusSeverityDescription: 'Minor Delays', reason: 'CENTRAL LINE: Minor delays.' }] }], now);
+  assert.deepEqual([l[0].state, l[0].dirs.length, l[0].dirs[0].to, l[0].dirs[0].quay, l[0].dirs[0].way, l[0].dirs[0].times.length], [null, 1, 'Brixton', '6', 'vers le sud', 2]);
+  assert.deepEqual(l[1].state, { label: 'Légers retards', text: ['Minor delays.'] });
+  const s = (mode, routeShortName, headsign, m, x = {}) => ({ mode, routeShortName, headsign, realTime: true, routeColor: 'a0006e', place: { name: 'Gare du Nord', departure: new Date(now + m * 60000).toISOString() }, ...x });
+  const o = otherLines([s('SUBWAY', '4', 'Bagneux', 2), s('REGIONAL_RAIL', 'D', 'SOIE', 3, { tripTo: { name: 'Melun' } }), s('REGIONAL_RAIL', 'RE1', 'Magdeburg', 3), s('SUBWAY', '5', 'Bobigny', 2, { cancelled: true })], now);
+  assert.deepEqual(o.map((x) => [x.line, x.dirs[0].to]), [['4', 'Bagneux'], ['RER D', 'Melun']]);
+  assert.ok(inLondon([51.53, -0.12]) && !inLondon([48.88, 2.35]));
 });

@@ -163,6 +163,7 @@ export async function wipe(env, t = 'main') {
   const run = (q, ...a) => env.DB.prepare(q).bind(...a), key = (id) => (t === 'main' ? id : `${t}.${id}`);
   await env.DB.batch([
     run('DELETE FROM tp_docs WHERE trip = ?', t),
+    run("DELETE FROM tp_kv WHERE k LIKE ?", `${kk(t, 'leave')}:%`),
     ...['trip', 'geo', 'tracks', 'meteo'].map((k) => run('DELETE FROM tp_kv WHERE k = ?', kk(t, k))),
     ...(t === 'main' ? [run('DELETE FROM tp_costs WHERE 1 = ?', 1)] : [run('DELETE FROM tp_trips WHERE id = ?', t)]),
     ...(kept.length ? [] : [run("DELETE FROM tp_kv WHERE k = 'filekey' AND 1 = ?", 1)]),

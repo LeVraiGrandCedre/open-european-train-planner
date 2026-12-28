@@ -168,6 +168,25 @@ export async function transfer(a, b, start) {
   if (!best) return null;
   return { min: Math.round(best.duration / 60), line: best.legs.filter((l) => l.legGeometry).flatMap((l) => thin(path(l), l.mode === 'WALK' ? 0.00004 : 0.0003, 5)), legs: best.legs.map(brief).filter((l) => l.mode !== 'walk' || l.min > 1) };
 }
+// Quand partir pour être à « b » avant « goal » : le départ le plus tardif qui convient, le plus simple à 10 min près. Fonction pure.
+export function latest(list, goal, now) {
+  const ok = list.filter((r) => +new Date(r.stop) <= goal && +new Date(r.start) >= now - 60000 && !r.legs.some((l) => l.cancelled)), last = Math.max(...ok.map((r) => +new Date(r.start)));
+  return ok.filter((r) => last - new Date(r.start) <= 10 * 60000).sort((x, y) => x.transfers - y.transfers || (new Date(x.stop) - new Date(x.start)) - (new Date(y.stop) - new Date(y.start)))[0] || null;
+}
+export async function leaveBy(a, b, goal, zone, now = Date.now()) {
+  const at = (p) => `${p[0]},${p[1]}`, { km } = vector(a, b);
+  const iso = (t) => { const m = zone.match(/([+-])(\d\d):(\d\d)/), off = (m[1] === '-' ? -1 : 1) * (m[2] * 60 + +m[3]); return new Date(t + off * 60000).toISOString().slice(0, 16) + zone; };
+  if (km < 1.5) {
+    const w = await walk(at(a), at(b)).catch(() => null), min = w?.min || Math.max(1, Math.round((km * 1300) / 78));
+    return { go: iso(goal - min * 60000), come: iso(goal), min, dist: w?.dist || Math.round(km * 1300), legs: [{ mode: 'walk', min }], lines: w ? [{ mode: 'walk', line: w.line }] : [], at: now };
+  }
+  let r = latest(await routes(at(a), at(b), new Date(goal).toISOString(), true, false), goal, now);
+  // Trop tard pour être large : le premier qui arrive.
+  if (!r) r = (await routes(at(a), at(b), new Date(now).toISOString(), false, false)).filter((x) => !x.legs.some((l) => l.cancelled)).sort((x, y) => new Date(x.stop) - new Date(y.stop))[0];
+  // Dessin du chemin : facultatif, l'heure compte plus que la carte.
+  const drawn = r ? await shape(at(a), at(b), r.start).catch(() => []) : [];
+  return r ? { lines: drawn.map((l) => ({ mode: l.mode, line: thin(decode(l.g, l.p), 0.0001, 5) })), go: r.start, come: r.stop, min: Math.round((new Date(r.stop) - new Date(r.start)) / 60000), legs: r.legs.filter((l) => l.mode !== 'walk').map((l) => ({ mode: l.mode, line: l.line })), at: now } : null;
+}
 // Tracé d'un trajet trouvé dans la recherche, décodé par le téléphone.
 export async function shape(from, to, start) {
   const t = +new Date(start), its = (await ask('/v5/plan', { fromPlace: from, toPlace: to, time: new Date(t).toISOString(), numItineraries: '5', ...FEET }, 300)).itineraries || [];

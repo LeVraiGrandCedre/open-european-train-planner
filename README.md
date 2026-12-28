@@ -9,6 +9,8 @@ One page for a train trip across Europe: tickets, live delays, platforms, seats 
 <img src="docs/detail.png" width="24%" alt="Train position and high-speed line">
 <img src="docs/seat.png" width="24%" alt="Seat in the coach and direction of travel">
 <img src="docs/map.png" width="24%" alt="Map of the journey">
+<img src="docs/station.png" width="24%" alt="Station map with the platform highlighted">
+<img src="docs/metro.png" width="24%" alt="Next metro departures at the station">
 </p>
 
 The screenshots show a made-up trip.
@@ -18,6 +20,9 @@ The screenshots show a made-up trip.
 - **Tickets offline.** PDFs and images are encrypted on the server and stored on each phone. Everyone only sees their own.
 - **Live data.** Delays, platforms and cancellations, with a fallback when a source does not answer.
 - **Where you are.** Train position from GPS or the timetable, next stop, changes, high-speed sections.
+- **Station maps**, floor by floor, with your platform highlighted. 34 large stations in France, Great Britain, Switzerland, Germany and Prague, drawn from OpenStreetMap and kept on the phone.
+- **Metros** at those stations: next departures and disruptions.
+- **Eurostar check-in**: when to leave from where you are, with a reminder, before the gates close.
 - **Door-to-door search** across Europe, and departures around you.
 - **Notifications** for departures, platform changes, delays and connections at risk. They stay quiet while you are still on the previous train.
 - **Shared expenses** for two, in CHF, EUR and GBP, balanced in CHF.
@@ -33,6 +38,8 @@ The screenshots show a made-up trip.
 | Great Britain | Realtime Trains, Transitous | yes, with your own free key | no |
 | Eurostar | Transitous | Eurostar feed | usual order |
 | Germany and others | Transitous | depends on the country | trains shared with Switzerland |
+
+Metros: Transport for London (live, with platforms and disruptions), Transitous elsewhere (live in Paris, mostly timetables in Germany). Nothing for the Glasgow Subway yet.
 
 Public data can be late or wrong. **Always trust the station boards and announcements.**
 
@@ -85,7 +92,9 @@ npm run dev                                   # http://localhost:8787
 npm test
 ```
 
-`test/access.mjs` tries every role on every address (about 1650 checks); its header says how to run it.
+`test/access.mjs` tries every role on every address (about 1700 checks); its header says how to run it.
+
+To redraw or add a station map: list it in `scripts/station-plans/fetch.py` and in `GARES` (`public/gare.js`), then run `fetch.py` and `draw.py` (Python with `shapely`). Look at the result before publishing it: some stations are poorly mapped.
 
 No framework. The code and its comments are written in French; `scripts/build.mjs` produces the English version from `i18n/en.json` and stops if a sentence is missing. To add a language, copy that file and run `node scripts/build.mjs <language>`. After changing anything in `public/`, bump `VERSION` in `public/sw.js`.
 
@@ -97,7 +106,7 @@ I am not a developer. I built this for my own trip with Claude, Anthropic's assi
 
 ## En français
 
-Une seule page pour un voyage en train en Europe : billets, retards, quais, places et dépenses partagées. Elle fonctionne sans réseau et s'héberge gratuitement sur votre propre compte Cloudflare.
+Une seule page pour un voyage en train en Europe : billets, retards, quais, plans des gares, métros, places et dépenses partagées. Elle fonctionne sans réseau et s'héberge gratuitement sur votre propre compte Cloudflare.
 
 L'installation est la même que ci-dessus, avec `npm run deploy:fr` pour l'interface en français. Ouvrez ensuite l'adresse affichée et saisissez votre prénom, votre e-mail et le code choisi avec `SETUP_CODE`.
 
@@ -105,4 +114,4 @@ Les données publiques peuvent être en retard ou fausses : **les annonces en ga
 
 ## License
 
-[MIT](LICENSE) for the code. The high-speed line data comes from OpenStreetMap and is under the ODbL. See [THIRD_PARTY.md](THIRD_PARTY.md).
+[MIT](LICENSE) for the code. The high-speed line data and the station maps come from OpenStreetMap and are under the ODbL. See [THIRD_PARTY.md](THIRD_PARTY.md).

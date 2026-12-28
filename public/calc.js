@@ -31,6 +31,25 @@ export function onDay(items, d) {
   return [...list.filter((i) => i.type === 'train' && i.day < d), ...list.filter((i) => i.type !== 'hotel' && i.day === d), ...list.filter((i) => i.type === 'hotel')];
 }
 
+// ---- Eurostar vers ou depuis Londres : contrôles avant d'embarquer.
+// Le billet demande d'être là 60 min avant, les portiques ferment 30 min avant ; on vise 15 min de plus.
+export function gates(i) {
+  if (i?.type !== 'train' || !i.start || !/eurostar/i.test(i.title) || !/lond(res|on)/i.test(i.title)) return null;
+  const t = +new Date(i.start);
+  return { goal: t - 75 * MIN, due: t - 60 * MIN, close: t - 30 * MIN, dueText: shift(hm(i.start), -60), closeText: shift(hm(i.start), -30) };
+}
+// « RER D », « métro 5 », « à pied ».
+export const rideText = (legs) => legs.map((l) => (l.mode === 'walk' ? 'à pied' : l.mode === 'train' && /^[A-E]$/.test(l.line) ? `RER ${l.line}` : l.mode === 'metro' && /^\d+(bis)?$/.test(l.line) ? `métro ${l.line}` : l.line)).filter(Boolean).join(', ');
+// Où on en est : sur place, large, à partir maintenant, ou trop tard pour passer. « way » : dernier trajet calculé.
+export function leaveState(i, way, now, here = false) {
+  const g = gates(i);
+  if (!g || now >= +new Date(i.start)) return null;
+  if (now >= g.close) return 'closed';
+  if (here) return 'here';
+  if (!way?.go) return 'plain';
+  return now < +new Date(way.go) ? 'wait' : 'go';
+}
+
 // ---- lieux
 export function vector([a, b], [c, d]) {
   const r = Math.PI / 180, x = (d - b) * r * Math.cos((a + c) / 2 * r), y = (c - a) * r;

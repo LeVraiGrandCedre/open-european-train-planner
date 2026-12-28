@@ -9,7 +9,9 @@ import { PEOPLE, VIEWERS, schema, loadPeople, addMember, removeMember, mailTaken
 import { rttOk, boardFor, stopsFor, officialAt } from './live.js';
 import { getLive, rameOf } from './notify.js';
 import { wind } from './clock.js';
-import { places, routes, walk, shape, nearby, COORD } from './routes.js';
+import { gates } from '../public/calc.js';
+import { metro, inLondon } from './metro.js';
+import { places, routes, walk, shape, nearby, leaveBy, COORD } from './routes.js';
 import { listCosts, saveCost, rates, lastRates } from './costs.js';
 import { skyAt } from './weather.js';
 import { setSite } from './config.js';
@@ -66,7 +68,7 @@ export async function handle(request, env, ctx) {
   if (!env.DB || !env.MEDIA) return new Response('Bindings DB and MEDIA are missing. See the README.', { status: 404, headers: H() });
 
   // Code de l'interface : public, il ne contient aucune donnée.
-  if (method === 'GET' && /^\/(app\.js|map\.js|calc\.js|zip\.js|app\.css|sw\.js|manifest\.webmanifest|icon-\d+\.png|vendor\/[\w.-]+\.(mjs|js|css|woff2))$/.test(path)) return publicFile(env, request);
+  if (method === 'GET' && /^\/(app\.js|map\.js|calc\.js|gare\.js|gares\/[a-z-]{3,30}\.svg|zip\.js|app\.css|sw\.js|manifest\.webmanifest|icon-\d+\.png|vendor\/[\w.-]+\.(mjs|js|css|woff2))$/.test(path)) return publicFile(env, request);
 
   await schema(env);
   await loadPeople(env);
@@ -127,7 +129,7 @@ export async function handle(request, env, ctx) {
   }
 
   // ---- droits. Outils : toute personne connectée. Lecture : rôle sur ce voyage. Le reste : propriétaire.
-  const TOOLS = /^(places|routes|way|shape|near|sky|quota)$/, READ = /^(me|(live|board|stops|rame)\/[\w-]{1,60})$/, SELF = /^(push|trips|trips\/[a-z0-9]+|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|wipe)$/;
+  const TOOLS = /^(places|routes|way|shape|near|metro|sky|quota)$/, READ = /^(me|(live|board|stops|rame)\/[\w-]{1,60})$/, SELF = /^(push|trips|trips\/[a-z0-9]+|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|wipe)$/;
   const t = url.searchParams.get('t') || 'main';
   if (!TRIP.test(t)) return fail('Introuvable', 404);
   const role = await roleOf(env, t, who, full);
@@ -150,11 +152,17 @@ export async function handle(request, env, ctx) {
       const items = (trip?.items || []).map(({ id, day, type, title, from, to, start, stop, path, legs, live, plan, links }) => ({ id, day, type, title, from, to, start, stop, path, legs, live, plan, links: (links || []).filter(([, u]) => !/^tel:/.test(u)) }));
       return json({ ...common, viewer: true, trip: trip && { items }, docs: [], files, costs: [], fx: {} });
     }
+    // Départs conseillés pour l'Eurostar : les miens, sinon ceux du programme.
+    const leave = {};
+    for (const i of (trip?.items || []).filter((x) => gates(x) && new Date(x.start) > Date.now() && new Date(x.start) - Date.now() < 864e5)) {
+      const [own_, base] = [await getJson(env, kk(t, `leave:${i.id}:${who}`)), await getJson(env, kk(t, `leave:${i.id}`))];
+      leave[i.id] = own_?.k === i.start && own_.at > Date.now() - 4 * 3600e3 ? own_ : base;
+    }
     const docs = own.filter((d) => d.trip === t).map((d) => ({
       id: d.id, owner: d.owner, item: d.item, title: d.title,
       files: JSON.parse(d.files).map((f, n) => ({ name: f.name, type: f.type, url: docUrl(d, f, n) })),
     }));
-    return json({ ...common, trip, docs, files, costs: t === 'main' ? await listCosts(env) : [], fx: t === 'main' ? await lastRates(env) : {} });
+    return json({ ...common, leave, trip, docs, files, costs: t === 'main' ? await listCosts(env) : [], fx: t === 'main' ? await lastRates(env) : {} });
   }
 
   const fm = path.match(/^\/api\/file\/([\w-]{1,60})\/(\d{1,2})$/);
@@ -259,6 +267,28 @@ export async function handle(request, env, ctx) {
     if (!(await hit(env, `app:chemins:${who}`, 90, 3600))) return fail('Trop de recherches, réessaie plus tard', 429);
     if (!(await spend(env, who, 'eu'))) return fail(FULL, 429);
     try { return json(path.endsWith('way') ? await walk(from, to) : await shape(from, to, time)); } catch (e) { console.error('chemin', e.message); return fail('Tracé indisponible', 502); }
+  }
+
+  if (path === '/api/metro' && method === 'GET') {
+    const at = url.searchParams.get('at') || '';
+    if (!COORD.test(at)) return fail('Position invalide');
+    if (!(await hit(env, `voyage:metro:${who}`, 150, 3600))) return fail('Trop de demandes, réessaie plus tard', 429);
+    const p = at.split(',').map(Number);
+    if (!inLondon(p) && !(await spend(env, who, 'eu', 1))) return fail(FULL, 429);
+    try { return json(await metro(p)); } catch (e) { console.error('métro', e.message); return fail('Métros indisponibles', 502); }
+  }
+
+  // Quand partir pour les contrôles de l'Eurostar. Seule l'heure calculée est gardée, pour le rappel ; jamais la position.
+  if (path === '/api/leave' && method === 'GET') {
+    const from = url.searchParams.get('from') || '', item = (await getTrip(env, t))?.items.find((i) => i.id === url.searchParams.get('id')), g = gates(item);
+    if (!COORD.test(from) || !g || !item.path) return fail('Trajet invalide');
+    if (!(await hit(env, `voyage:chemins:${who}`, 90, 3600))) return fail('Trop de recherches, réessaie plus tard', 429);
+    if (!(await spend(env, who, 'eu', 3))) return fail(FULL, 429);
+    try {
+      const w = await leaveBy(from.split(',').map(Number), item.path[0], g.goal, item.start.slice(16));
+      if (w) await setKv(env, kk(t, `leave:${item.id}:${who}`), JSON.stringify({ ...w, k: item.start }));
+      return json(w);
+    } catch (e) { console.error('départ', e.message); return fail('Trajet indisponible', 502); }
   }
 
   // ---- dépenses
