@@ -11,6 +11,7 @@ One page for a train trip across Europe: tickets, live delays, platforms, seats 
 <img src="docs/map.png" width="24%" alt="Map of the journey">
 <img src="docs/station.png" width="24%" alt="Station map with the platform highlighted">
 <img src="docs/metro.png" width="24%" alt="Next metro departures at the station">
+<img src="docs/trains.png" width="24%" alt="Other trains on the same line">
 </p>
 
 The screenshots show a made-up trip.
@@ -26,7 +27,7 @@ The screenshots show a made-up trip.
 - **Door-to-door search** across Europe, and departures around you.
 - **Notifications** for departures, platform changes, delays and connections at risk. They stay quiet while you are still on the previous train.
 - **Shared expenses** for two, in CHF, EUR and GBP, balanced in CHF.
-- **Speedometer**, full screen: GPS speed, line limit and top speed of the trip. It works offline, but not in tunnels.
+- **On board screen**: a speedometer (GPS speed, line limit, top speed) that works offline, but not in tunnels, and the other trains on your line: ahead, behind, and when the next one passes you. Their positions are estimated from timetables and announced delays.
 - **Seat reservations** with a reminder to cancel a backup seat bought from Czech Railways.
 - **CO₂** of the trip compared with flying, weather, calendar, offline map.
 

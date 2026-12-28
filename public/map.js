@@ -74,7 +74,7 @@ const style = {
   version: 8, glyphs: 'tp://f/{fontstack}/{range}',
   sources: {
     osm: { type: 'vector', tiles: ['tp://t/{z}/{x}/{y}'], maxzoom: 14, attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> <a href="https://www.openmaptiles.org/">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
-    route: empty, calls: empty, stops: empty, train: empty, me: empty,
+    route: empty, calls: empty, stops: empty, others: empty, train: empty, me: empty,
   },
   layers: [
     { id: 'bg', type: 'background', paint: { 'background-color': '#F6F6F4' } },
@@ -100,6 +100,8 @@ const style = {
     { id: 'call-names', type: 'symbol', source: 'calls', layout: { 'text-field': ['format', ['get', 'name'], {}, ['concat', '\n', ['get', 'time']], { 'font-scale': 0.85 }], 'text-font': ['Noto Sans Regular'], 'text-size': 12.5, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.7, 'text-justify': 'auto' }, paint: { 'text-color': '#111111', 'text-halo-color': '#FFFFFF', 'text-halo-width': 1.8 } },
     { id: 'stops', type: 'circle', source: 'stops', paint: { 'circle-radius': 5, 'circle-color': '#FFFFFF', 'circle-stroke-color': '#111111', 'circle-stroke-width': 3 } },
     { id: 'stop-names', type: 'symbol', source: 'stops', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 14, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.9, 'text-justify': 'auto', 'text-max-width': 9 }, paint: { 'text-color': '#111111', 'text-halo-color': '#FFFFFF', 'text-halo-width': 2 } },
+    { id: 'others', type: 'circle', source: 'others', paint: { 'circle-radius': z(6, 4, 11, 7), 'circle-color': ['match', ['get', 'kind'], 'same', '#0A5FCC', 'face', '#C4231B', '#8A8A86'], 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 2, 'circle-opacity': ['step', ['zoom'], ['match', ['get', 'kind'], 'other', 0, 1], 7.5, 1], 'circle-stroke-opacity': ['step', ['zoom'], ['match', ['get', 'kind'], 'other', 0, 1], 7.5, 1] } },
+    { id: 'other-names', type: 'symbol', source: 'others', minzoom: 7, layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.8, 'symbol-sort-key': ['match', ['get', 'kind'], 'other', 2, 1] }, paint: { 'text-color': '#111111', 'text-halo-color': '#FFFFFF', 'text-halo-width': 1.8 } },
     { id: 'train', type: 'circle', source: 'train', paint: { 'circle-radius': 9, 'circle-color': '#FFC629', 'circle-stroke-color': '#111111', 'circle-stroke-width': 3 } },
     { id: 'me', type: 'circle', source: 'me', paint: { 'circle-radius': 8, 'circle-color': ['case', ['boolean', ['get', 'old'], false], '#9A9A95', '#0066FF'], 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 3 } },
   ],
@@ -142,6 +144,8 @@ export async function show(view, move) {
   if (move) fit(view.focus, view.tight);
 }
 export const train = (p) => map && set('train', p ? [point(p)] : []);
+// Autres trains : [[lat, lon, nom, 'same' | 'face' | 'other']]
+export const others = (list) => map && set('others', list.map((t) => point(t, { name: t[2], kind: t[3] })));
 export const locate = (p, old = false) => map && set('me', p ? [point(p, { old })] : []);
 export function fit(points, tight) {
   if (!map || !points.length) return;

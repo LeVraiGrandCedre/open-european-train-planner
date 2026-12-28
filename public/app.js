@@ -1,7 +1,7 @@
 import { unzip } from '/zip.js';
 import * as carte from '/map.js';
 import { plan, gareOf } from '/gare.js';
-import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, carbon, resState, legLate, weatherPlaces, spot, gates, leaveState, rideText, speedOf, topSpeed } from '/calc.js';
+import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, carbon, resState, legLate, weatherPlaces, spot, gates, leaveState, rideText, speedOf, topSpeed, shotAt, onLine } from '/calc.js';
 
 const $ = (s) => document.querySelector(s);
 const main = $('#main');
@@ -271,10 +271,11 @@ const late = (n) => (n > 0 ? h('em', {}, `+${n}`) : null);
 const shift = (iso, n) => shiftTime(hm(iso), n);
 // Heure prévue ; en retard, elle est barrée et l'heure réelle ressort.
 const clock = (iso, n) => (n > 0 ? h('time', { class: 'late' }, h('s', {}, hm(iso)), h('em', {}, shift(iso, n))) : h('time', {}, hm(iso) || ''));
+// La plaque de quai : partout, la toucher ouvre le plan de la gare.
+const plate = (g, ...q) => (q.some(Boolean) || g) && h(g ? 'button' : 'span', { class: 'quay', ...(g && { 'aria-label': `Plan de ${g.label}`, onclick: () => gareView({ ...g, quay: q.filter(Boolean).at(-1) }) }) }, !q.some(Boolean) ? h('small', {}, 'Plan') : [h('small', {}, 'Quai'), ...q.filter(Boolean).flatMap((x, n) => (n ? [h('small', {}, '→'), x] : [x]))]);
 const leg = (i, moving) => {
   if (!i.from) return null;
   const d = good(i), now = Date.now(), swaps = changesOf(i), end = swaps.length + 2, gap = zoneGap(i.start, i.stop), out = [];
-  const plate = (g, ...q) => (q.some(Boolean) || g) && h(g ? 'button' : 'span', { class: 'quay', ...(g && { 'aria-label': `Plan de ${g.label}`, onclick: () => gareView({ ...g, quay: q.filter(Boolean).at(-1) }) }) }, !q.some(Boolean) ? h('small', {}, 'Plan') : [h('small', {}, 'Quai'), ...q.filter(Boolean).flatMap((x, n) => (n ? [h('small', {}, '→'), x] : [x]))]);
   const put = (r, time, text, quay) => { for (const x of [time, text, quay]) if (x) { x.style.gridRow = r; out.push(x); } };
   put(1, clock(i.start, depDelay(i)), h('span', {}, i.from, sectorOf(i) && !moving && h('small', { class: 'sector' }, `Voiture ${seatOf(i).coach} : secteur ${sectorOf(i)}`)), plate(gareOf(i.from, i.path?.[0]), d?.platform));
   swaps.forEach((c, n) => {
@@ -549,11 +550,11 @@ function rideView(i) {
     if (moving) say.replaceChildren(h('small', {}, next === stops.at(-1) ? 'Arrivée' : changes.some((c) => c.name === next.name) ? 'Changement' : 'Prochain arrêt'), h('b', {}, next.name), h('span', {}, eta - now < MIN ? 'maintenant' : `dans ${span(eta - now)}`, Math.max(0, drift) + arrDelay(i) > 0 && h('em', {}, `${Math.max(0, drift) + arrDelay(i)} min de retard`)));
     // Vitesse : celle du GPS quand il la donne ; sinon, seulement la ligne sur laquelle on roule.
     const run = moving && runs.find((f) => km >= f.a && km < f.b), kmh = sure && speed != null ? Math.round(speed * 3.6) : null;
-    if (run || kmh > 20) say.append(h('span', { class: run ? 'fast' : null }, run && 'Ligne à grande vitesse', kmh > 20 ? h('b', {}, `${kmh} km/h`) : h('small', {}, `max. ${run.v} km/h`)));
+    if (moving) say.append(speedBar(i, run, kmh));
     const past = moving && !all ? stops.indexOf(next) - 1 : 0;
     const rows = stops.map((s, k) => {
       const x = extra[s.name] || {}, change = changes.find((c) => c.name === s.name);
-      return { km: s.km, k, el: h('li', { class: [s.km <= km + 0.3 && 'gone', moving && s === next && 'next'].filter(Boolean).join(' ') || null }, h('time', {}, change ? change.arr : s.time, late(x.delay ?? (k ? arrDelay(i) : depDelay(i))), change ? h('b', {}, change.dep) : s.dep && h('small', {}, s.dep)), h('span', {}, s.name.replace(/ \(\d.*/, ''), change && h('small', { class: 'swapq' }, changeText(change, x.platform || change.quay)), (change || (!k && rides.length > 1)) && h('small', {}, change ? change.line : lineName(rides[0]))), !change && x.platform && h('small', {}, `quai ${x.platform}`)) };
+      return { km: s.km, k, el: h('li', { class: [s.km <= km + 0.3 && 'gone', moving && s === next && 'next'].filter(Boolean).join(' ') || null }, h('time', {}, change ? change.arr : s.time, late(x.delay ?? (k ? arrDelay(i) : depDelay(i))), change ? h('b', {}, change.dep) : s.dep && h('small', {}, s.dep)), h('span', {}, s.name.replace(/ \(\d.*/, ''), change && h('small', { class: 'swapq' }, changeText(change, x.platform || change.quay)), (change || (!k && rides.length > 1)) && h('small', {}, change ? change.line : lineName(rides[0]))), change || !k || s === stops.at(-1) ? plate(gareOf(s.name, k ? s === stops.at(-1) ? i.path?.at(-1) : null : i.path?.[0]), change ? x.platform || change.quay : x.platform || (k ? good(i)?.arrPlatform : good(i)?.platform)) : x.platform && h('small', {}, `quai ${x.platform}`)) };
     });
     // L'entrée sur une ligne à grande vitesse est une étape comme une autre, sans arrêt.
     for (const f of runs) { const at = rows.findLastIndex((x) => x.km <= f.a + 0.3); rows.splice(at + 1, 0, { km: f.a, k: rows[at].k, el: h('li', { class: f.a <= km ? 'lgv gone' : 'lgv' }, h('time', {}, timeThere(i, line, pointAt(line, cum, f.a), f.from)), h('span', {}, 'Grande vitesse'), h('small', {}, `${f.v} km/h`)) }); }
@@ -577,18 +578,72 @@ function rideView(i) {
   timer = setInterval(() => { if (!list.isConnected) return clearInterval(timer); if (!document.hidden) paint(); }, 5000);
   return { say, map: host, list, moving: first.moving };
 }
-// ---- compteur de vitesse, plein écran
+// ---- à bord : vitesse et trains autour, plein écran
 const NSVG = 'http://www.w3.org/2000/svg';
 const g_ = (tag, props, ...kids) => { const e = document.createElementNS(NSVG, tag); for (const [k, v] of Object.entries(props || {})) e.setAttribute(k, v); e.append(...kids); return e; };
 const inUK = (p) => p && p[0] > 49.95 && p[1] < 1.4;
-function speedView(i) {
-  const dlg = $('#vite'), body = $('#vtbody'), R = 150, A0 = 150, SWEEP = 240, at = (f, r) => { const a = ((A0 + SWEEP * f) * Math.PI) / 180; return [180 + r * Math.cos(a), 180 + r * Math.sin(a)]; };
+// Les autres trains de la ligne. Positions déduites de l'horaire et des retards annoncés : à une ou deux minutes près.
+let near_ = null;
+async function loadTrains(i) {
+  const wide = !!(i && me.tracks?.[i.id]?.fast?.length), at = fresh() ? pos : i && trainAt(i);
+  if (!at || !navigator.onLine || document.hidden || near_?.busy || (near_?.data && Date.now() - near_.at < MIN && vector(near_.from, at).km < 25)) return;
+  near_ = { ...near_, busy: true };
+  try { near_ = { data: await api(`trains?${new URLSearchParams({ at: at.map((x) => x.toFixed(4)).join(), wide: wide ? '1' : '0' })}`), at: Date.now(), from: at, wide }; } catch (e) { near_ = { ...near_, busy: false, error: e.message, at: Date.now() }; }
+}
+// Mon kilomètre sur la ligne : GPS s'il colle à la voie, sinon horaire.
+function myKm(i) {
+  const ride = i && rideOf(i), now = Date.now(); if (!ride || now < startOf(i) || now >= endOf(i)) return null;
+  const line = me.tracks[i.id].line, gps = fresh() ? project(line, ride.cum, pos) : null, km = gps?.off < 1 ? gps.km : kmAt(ride.marks, now), plan = (km - kmAt(ride.marks, now - MIN)) * 60;
+  return { km, line, cum: ride.cum, kmh: kmhNow() ?? Math.max(0, kmAt(ride.marks, now + MIN) - kmAt(ride.marks, now)) * 60, p: gps?.off < 1 ? pos : pointAt(line, ride.cum, km) };
+}
+const digits = (t) => String(t || '').match(/\d{3,}/)?.[0];
+function others(i) {
+  const m = myKm(i), d = near_?.data; if (!m || !d || Date.now() - d.at > 5 * MIN) return null;
+  const mine = digits(split(i)[1] || i.title), hs = near_.wide && fastRuns(rideOf(i), me.tracks[i.id].fast).some((f) => m.km >= f.a && m.km < f.b);
+  return { m, list: onLine(m.line, m.cum, m.km, m.kmh, d, Date.now(), (t) => (mine && digits(t.name) === mine) || Math.abs(Date.parse(t.start) - startOf(i)) < 1000 || (hs && t.kind !== 'tgv')) };
+}
+const trainDots = (i) => { const o = others(i), d = near_?.data; if (!d || Date.now() - d.at > 5 * MIN) return []; const on = new Map((o?.list || []).map((t) => [t.start + t.name, t.same ? 'same' : 'face'])), mine = i && digits(split(i)[1] || i.title); return d.trains.filter((t) => !(mine && digits(t.name) === mine)).map((t) => [...shotAt(t, d.at, d.step, Date.now()), t.name, on.get(t.start + t.name) || 'other']); };
+function trainsView(i, host) {
+  const map_ = h('div', { class: 'tmap' }), head = h('p', { class: 'tmeet', role: 'status' }), list = h('ol', { class: 'tline' });
+  host.replaceChildren(map_, head, list);
+  let shown = false;
+  const row = (t) => h('li', { class: t.same ? 'same' : 'face' }, h('i', {}, icon('arrow', t.same ? 0 : 180)), h('span', {}, h('b', {}, t.name), h('small', {}, [`vers ${t.to.replace(/ (Gare|Bahnhof|Underground Station).*$/, '')}`, t.late > 0 && `+${t.late} min`].filter(Boolean).join(' · '))), h('span', { class: 'mins' }, h('b', {}, Math.abs(t.gap) > 20 ? `${Math.round(Math.abs(t.gap))} km` : far(Math.abs(t.gap))), h('small', {}, t.meet != null ? t.meet < MIN ? 'on se croise' : `en face dans ${span(t.meet)}` : t.gap > 0 ? 'devant' : 'derrière')));
+  const paint = async () => {
+    await loadTrains(i);
+    if (!list.isConnected) return;
+    const o = others(i), dots = trainDots(i);
+    if (!shown && dots.length) {
+      shown = true; const m = o?.m, c = m?.p || pos; carte.mount(map_, true);
+      const line = m?.line || [], close = c ? line.filter((p) => vector(p, c).km < (near_.wide ? 45 : 18)) : line;
+      carte.show({ lines: line.length ? [line] : [], calls: [], stops: [], train: c, me: null, focus: close.length > 1 ? close : dots.map((d) => d.slice(0, 2)), tight: true }, true).then(() => carte.others(trainDots(i))).catch(() => map_.remove());
+    } else if (shown) { carte.others(dots); if (o) carte.train(o.m.p); }
+    if (!o) { head.textContent = !navigator.onLine ? 'Il faut du réseau pour voir les autres trains.' : near_?.error || (near_?.data ? 'Ta position sur la ligne n’est pas encore connue.' : 'Recherche des trains…'); return list.replaceChildren(); }
+    const meet = o.list.filter((t) => t.meet != null).sort((a, b) => a.meet - b.meet)[0], ahead = o.list.filter((t) => t.gap > 0), behind = o.list.filter((t) => t.gap <= 0 && t.same);
+    head.textContent = meet && meet.meet < 15 * MIN ? meet.meet < MIN ? `Regarde dehors : ${meet.name} arrive en face` : `${meet.name} en face dans ${span(meet.meet)} environ` : o.list.length ? 'Personne en face pour l’instant' : 'Aucun autre train repéré sur ta ligne';
+    list.replaceChildren(...ahead.slice(-6).map(row), h('li', { class: 'mine' }, h('i', {}), h('span', {}, h('b', {}, split(i)[1] || split(i)[0]), h('small', {}, 'Toi'))), ...behind.slice(0, 3).map(row), h('li', { class: 'note' }, 'Positions estimées d’après l’horaire et les retards annoncés.'));
+  };
+  paint(); const timer = setInterval(() => !document.hidden && paint(), 1000);
+  return () => { clearInterval(timer); if (shown) carte.others([]); };
+}
+function cockpit(i, tab_ = 'speed') {
+  const dlg = $('#vite'), body = $('#vtbody'), home_ = $('.mapbox')?.parentNode; let stop = null;
+  $('#vttitle').textContent = i ? split(i)[1] || split(i)[0] : 'Vitesse';
+  const pane = h('div', { class: 'vpane' }), pick = (k) => { stop?.(); pane.className = `vpane ${k}`; stop = k === 'speed' ? speedView(i, pane) : trainsView(i, pane); };
+  body.replaceChildren(h('div', { class: 'seg dark' }, [['speed', 'Vitesse'], ['trains', 'Trains autour']].map(([k, label]) => h('label', {}, h('input', { type: 'radio', name: 'vtab', checked: k === tab_, onchange: () => pick(k) }), h('span', {}, label)))), pane);
+  let lock = null, alive = true;
+  const awake = () => { if (alive && !document.hidden) navigator.wakeLock?.request('screen').then((l) => { if (alive) lock = l; else l.release(); }).catch(() => {}); };
+  document.addEventListener('visibilitychange', awake);
+  open(dlg, () => { const used = body.contains($('.mapbox')); alive = false; stop?.(); document.removeEventListener('visibilitychange', awake); lock?.release().catch(() => {}); if (home_ && body.contains($('.mapbox'))) (home_.isConnected ? home_ : $('#map')).append($('.mapbox')); body.replaceChildren(); if (!used) return; if ($('#sheet').open && $('#sbody').dataset.item) details(items().find((x) => x.id === $('#sbody').dataset.item) || i); else if (home_?.isConnected && home_ !== $('#map')) render(); else if (tab === 'map') viewMap(false); });
+  if (!pos && !posError && !waiting) askPosition();
+  awake(); pick(tab_);
+}
+function speedView(i, body) {
+  const dlg = $('#vite'), R = 150, A0 = 150, SWEEP = 240, at = (f, r) => { const a = ((A0 + SWEEP * f) * Math.PI) / 180; return [180 + r * Math.cos(a), 180 + r * Math.sin(a)]; };
   const arc = (r) => { const [a, b] = [at(0, r), at(1, r)]; return `M${a[0]} ${a[1]}A${r} ${r} 0 1 1 ${b[0]} ${b[1]}`; };
   const fill = g_('path', { d: arc(R), class: 'gfill', pathLength: 100 }), ticks = g_('g', { class: 'gticks' }), cap = g_('path', { class: 'gcap' }), dial = g_('svg', { viewBox: '0 0 360 300', 'aria-hidden': 'true' }, g_('path', { d: arc(R), class: 'gback' }), fill, ticks, cap);
   const num = h('b', {}), unit = h('span', {}, 'km/h'), sub = h('small', {}), line_ = h('p', { class: 'vline' }), curve = g_('svg', { viewBox: '0 0 300 70', preserveAspectRatio: 'none', class: 'vcurve', 'aria-hidden': 'true' }), best = h('b', {}), next = h('b', {}), nextL = h('small', {}, 'Prochain arrêt');
-  $('#vttitle').textContent = i ? split(i)[1] || split(i)[0] : 'Vitesse';
   body.replaceChildren(h('div', { class: 'vdial' }, dial, h('p', { class: 'vnum', role: 'status' }, num, unit, sub)), line_, curve, h('div', { class: 'vfoot' }, h('p', {}, h('small', {}, 'Record du trajet'), best), h('p', {}, nextL, next)));
-  let shown_ = 0, top_ = 0, alive = true, lock = null, limit = null;
+  let shown_ = 0, top_ = 0, alive = true, limit = null;
   const scale = (max) => { if (max === top_) return; top_ = max; ticks.replaceChildren(); for (let v = 0; v <= max; v += max > 200 ? 50 : 25) { const [a, b, c] = [at(v / max, R - 16), at(v / max, R - 24), at(v / max, R - 42)]; ticks.append(g_('path', { d: `M${a[0]} ${a[1]}L${b[0]} ${b[1]}` })); if (v % (max > 200 ? 100 : 50) === 0) ticks.append(Object.assign(g_('text', { x: c[0], y: c[1] + 5 }), { textContent: v })); } };
   const read = () => {
     const v = kmhNow(), ride = i && rideOf(i), now = Date.now(); limit = null;
@@ -615,14 +670,13 @@ function speedView(i) {
     num.textContent = v == null ? '–' : Math.round(shown_); fill.setAttribute('stroke-dasharray', `${Math.min(100, (100 * shown_) / (top_ || 200)).toFixed(2)} 200`);
     requestAnimationFrame(frame);
   };
-  // L'écran reste allumé tant que le compteur est ouvert.
-  const awake = () => { if (alive && !document.hidden) navigator.wakeLock?.request('screen').then((l) => { if (alive) lock = l; else l.release(); }).catch(() => {}); };
-  const timer = setInterval(read, 1000); document.addEventListener('visibilitychange', awake);
-  open(dlg, () => { alive = false; clearInterval(timer); document.removeEventListener('visibilitychange', awake); lock?.release().catch(() => {}); body.replaceChildren(); });
-  if (!pos && !posError && !waiting) askPosition();
-  read(); awake(); requestAnimationFrame(frame);
+  const timer = setInterval(read, 1000);
+  read(); requestAnimationFrame(frame);
+  return () => { alive = false; clearInterval(timer); dlg.classList.remove('lost'); };
 }
-const speedPill = (i) => h('button', { class: 'vpill', 'aria-label': 'Compteur de vitesse', onclick: () => speedView(i) }, icon('speed'), h('span', { class: 'kmh' }, kmhNow() > 5 ? `${kmhNow()} km/h` : 'Vitesse'));
+// Une vitesse affichée quelque part ouvre toujours l'écran « à bord ».
+const speedBar = (i, run, kmh) => h('button', { class: 'fast', onclick: () => cockpit(i) }, icon('speed'), h('span', {}, run ? 'Ligne à grande vitesse' : 'Vitesse et trains autour'), kmh > 5 ? h('b', {}, `${kmh} km/h`) : run && h('small', {}, `max. ${run.v} km/h`), icon('next'));
+const speedPill = (i) => h('button', { class: 'vpill', 'aria-label': 'Vitesse et trains autour', onclick: () => cockpit(i) }, icon('speed'), h('span', { class: 'kmh' }, kmhNow() > 5 ? `${kmhNow()} km/h` : 'Vitesse'));
 document.addEventListener('position', () => { const v = kmhNow(); for (const e of document.querySelectorAll('.kmh')) e.textContent = v > 5 ? `${v} km/h` : 'Vitesse'; });
 // ---- la gare : plan par étage et métros
 const STEP = 30000;
@@ -713,21 +767,21 @@ function details(i) {
     h('div', { class: 'acts' }, ticketButtons(i), t && goButton(t, 'line')),
     ride && !ride.moving && [ride.map, ride.list],
     h('div', { class: 'menu' },
-      i.type === 'train' && Date.now() >= startOf(i) && Date.now() < endOf(i) && act('speed', 'Compteur de vitesse', { onclick: () => speedView(i) }),
-      gareRows(i),
+      i.type !== 'train' && gareRows(i),
       i.type !== 'train' && addressOf(i) && act('plan', addressOf(i), { href: goUrl({ address: addressOf(i) }), target: '_blank', rel: 'noopener noreferrer' }),
       t?.p && act('find', 'Trajet jusqu’ici', { onclick: () => { search.to = { name: t.name, lat: t.p[0], lon: t.p[1] }; search.from = null; back(); go('go'); find(); } }),
       i.legs && i.legs.length > 1 && act('route', 'Correspondances', { onclick: () => sheet('Correspondances', legsView(i.legs)) }),
-      i.book && act('ticket', i.book.url ? `Gérer sur ${i.book.name}` : `Réservation ${i.book.name}`, { onclick: () => booking(i) }),
       known && act('board', `Départs à ${i.live.type === 'ch' ? i.live.from.split(' ')[0] : i.from}`, { onclick: () => board(i) }),
-      eco && h('button', { onclick: carbonSheet }, icon('leaf'), h('span', {}, 'CO₂'), h('small', {}, `${kg(eco.train)} kg${eco.plane ? `, avion ${kg(eco.plane)} kg` : ''}`)),
       known && !ride && act('route', 'Arrêts du train', { onclick: () => stops(i) }),
       i.live?.type === 'uk' && act('map', 'Trains et signaux en direct', { href: 'https://traksy.uk/live', target: '_blank', rel: 'noopener noreferrer' }),
-      links.map(([label, url]) => act(url.startsWith('tel:') ? 'bell' : 'plan', label, { href: url, target: '_blank', rel: 'noopener noreferrer' })),
-      !me.viewer && i.type === 'train' && resRows(i),
-      !me.viewer && (docsFor(i).length > 0 || i.type !== 'train' || tid === 'main' || APPS[i.app]) && act('ticket', docsFor(i).length ? 'Ajouter un billet' : 'Billet', { onclick: () => ticketWhere(i) }),
-      !me.viewer && i.type === 'train' && i.custom && !i.legs?.length && act('coach', 'Voiture et place', { onclick: () => seatForm(i) }),
-      !me.viewer && h('button', { class: 'danger', onclick: () => confirm(`Retirer « ${i.title} » ?`) && saveTrip({ ...me.trip, items: me.trip.items.filter((x) => x.id !== i.id) }) }, 'Retirer cette étape')));
+      h('details', { class: 'more' }, h('summary', {}, icon('more'), h('span', {}, 'Plus')), h('div', { class: 'menu' },
+        i.book && act('ticket', i.book.url ? `Gérer sur ${i.book.name}` : `Réservation ${i.book.name}`, { onclick: () => booking(i) }),
+        eco && h('button', { onclick: carbonSheet }, icon('leaf'), h('span', {}, 'CO₂'), h('small', {}, `${kg(eco.train)} kg${eco.plane ? `, avion ${kg(eco.plane)} kg` : ''}`)),
+        links.map(([label, url]) => act(url.startsWith('tel:') ? 'bell' : 'plan', label, { href: url, target: '_blank', rel: 'noopener noreferrer' })),
+        !me.viewer && i.type === 'train' && resRows(i),
+        !me.viewer && (docsFor(i).length > 0 || i.type !== 'train' || tid === 'main' || APPS[i.app]) && act('ticket', docsFor(i).length ? 'Ajouter un billet' : 'Billet', { onclick: () => ticketWhere(i) }),
+        !me.viewer && i.type === 'train' && i.custom && !i.legs?.length && act('coach', 'Voiture et place', { onclick: () => seatForm(i) }),
+        !me.viewer && h('button', { class: 'danger', onclick: () => confirm(`Retirer « ${i.title} » ?`) && saveTrip({ ...me.trip, items: me.trip.items.filter((x) => x.id !== i.id) }) }, 'Retirer cette étape')))));
 }
 // Les codes à recopier sont affichés à côté du lien : la page de l'opérateur ne permet pas de les pré-remplir.
 function booking(i) {
@@ -918,7 +972,7 @@ function viewGo() {
           h('span', { class: 'chain' }, s.legs.filter((l) => l.mode !== 'walk' || mins(l) > 4).map((l) => h('span', { class: l.mode }, modeIcon(l.mode), l.mode === 'walk' ? `${mins(l)}` : (l.line || l.operator.split(' ')[0]).slice(0, 16)))),
           first && h('small', {}, `${hm(first.start)} ${first.from}${first.platform ? `, quai ${first.platform}` : ''}`, late(first.depDelay)), off ? h('small', { class: 'warn' }, 'Un train est supprimé') : trust(r)));
       })), !search.saved && h('button', { class: 'line more', disabled: !!search.more, onclick: () => more(true) }, search.more === 'after' ? 'Recherche…' : 'Plus tard')] : !search.error && h('p', { class: 'empty' }, search.coach ? 'Aucun trajet trouvé.' : 'Aucun train. Essaie avec les autocars.')
-        : [nearbyView(), h('div', { class: 'menu' }, known().slice(-9).map((p) => h('button', { onclick: () => { search.to = p; find(); } }, icon('train'), h('span', {}, p.name), icon('next'))))],
+        : [nearbyView(), h('div', { class: 'menu' }, known().slice(-9).map((p) => h('button', { onclick: () => { search.to = p; find(); } }, icon(p.stop ? 'train' : 'hotel'), h('span', {}, p.name), icon('next'))))],
     list && list !== 'wait' && h('p', { class: 'credit' }, h('a', { href: 'https://transitous.org/sources/', target: '_blank', rel: 'noopener noreferrer' }, 'Horaires : Transitous')))];
 }
 
@@ -1426,7 +1480,8 @@ async function viewMap(move) {
   const view = mapData(), v = top && gateView(top);
   if (v && v.s !== 'here') view.lines = [...view.lines, ...gateLines(v)];
   if (focus) { view.focus = focus; focus = null; }
-  try { await carte.show(view, move); } catch (e) { $('#map').replaceChildren(h('p', { class: 'empty' }, e.message)); }
+  const aboard = items().find((x) => x.type === 'train' && Date.now() >= startOf(x) && Date.now() < endOf(x));
+  try { await carte.show(view, move); carte.others([]); if (aboard) loadTrains(aboard).then(() => tab === 'map' && !stack.length && carte.others(trainDots(aboard))); } catch (e) { $('#map').replaceChildren(h('p', { class: 'empty' }, e.message)); }
 }
 $('#mapme').onclick = () => { if (pos) { carte.fit([pos]); if (Date.now() - posAt > 10000) askPosition(); } else { askPosition(); if (posError) alert('Position bloquée pour ce site dans les réglages du téléphone.'); } };
 $('#mapfit').onclick = () => carte.fit(mapData().focus);

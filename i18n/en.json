@@ -559,5 +559,21 @@
  "Position bloquée dans les réglages du téléphone.": "Location is blocked in the phone settings.",
  "Pas de GPS ici. Ça revient à la sortie du tunnel, ou près d’une fenêtre.": "No GPS here. It comes back after the tunnel, or near a window.",
  "Ligne à grande vitesse, max. {0} km/h": "High-speed line, max. {0} km/h",
- "Compteur de vitesse": "Speedometer"
+ "Compteur de vitesse": "Speedometer",
+ "on se croise": "passing now",
+ "en face dans {0}": "passing in {0}",
+ "devant": "ahead",
+ "derrière": "behind",
+ "Il faut du réseau pour voir les autres trains.": "Seeing other trains needs a connection.",
+ "Ta position sur la ligne n’est pas encore connue.": "Your position on the line is not known yet.",
+ "Recherche des trains…": "Looking for trains…",
+ "Regarde dehors : {0} arrive en face": "Look outside: {0} is coming the other way",
+ "{0} en face dans {1} environ": "{0} passes you in about {1}",
+ "Personne en face pour l’instant": "Nothing coming the other way for now",
+ "Aucun autre train repéré sur ta ligne": "No other train found on your line",
+ "Positions estimées d’après l’horaire et les retards annoncés.": "Positions estimated from timetables and announced delays.",
+ "Trains autour": "Trains nearby",
+ "Vitesse et trains autour": "Speed and trains nearby",
+ "Plus": "More",
+ "Trains indisponibles": "Trains unavailable"
 }

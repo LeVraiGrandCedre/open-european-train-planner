@@ -8,7 +8,7 @@ import { baseHeaders, page, esc } from './pages.js';
 import { PEOPLE, VIEWERS, schema, loadPeople, addMember, removeMember, mailTaken, getKv, setKv, getJson, hashCode, findPerson, newAccess, openSession, readWho, closeSession, putFile, getFile, wipe, TRIP, kk, known, nameOf, getTrip, roleOf, listTrips } from './store.js';
 import { rttOk, boardFor, stopsFor, officialAt } from './live.js';
 import { getLive, rameOf } from './notify.js';
-import { wind } from './clock.js';
+import { wind, around } from './clock.js';
 import { gates } from '../public/calc.js';
 import { metro, inLondon } from './metro.js';
 import { places, routes, walk, shape, nearby, leaveBy, COORD } from './routes.js';
@@ -129,7 +129,7 @@ export async function handle(request, env, ctx) {
   }
 
   // ---- droits. Outils : toute personne connectée. Lecture : rôle sur ce voyage. Le reste : propriétaire.
-  const TOOLS = /^(places|routes|way|shape|near|metro|sky|quota)$/, READ = /^(me|(live|board|stops|rame)\/[\w-]{1,60})$/, SELF = /^(push|trips|trips\/[a-z0-9]+|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|wipe)$/;
+  const TOOLS = /^(places|routes|way|shape|near|metro|trains|sky|quota)$/, READ = /^(me|(live|board|stops|rame)\/[\w-]{1,60})$/, SELF = /^(push|trips|trips\/[a-z0-9]+|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|wipe)$/;
   const t = url.searchParams.get('t') || 'main';
   if (!TRIP.test(t)) return fail('Introuvable', 404);
   const role = await roleOf(env, t, who, full);
@@ -269,6 +269,14 @@ export async function handle(request, env, ctx) {
     try { return json(path.endsWith('way') ? await walk(from, to) : await shape(from, to, time)); } catch (e) { console.error('chemin', e.message); return fail('Tracé indisponible', 502); }
   }
 
+  if (path === '/api/trains' && method === 'GET') {
+    const at = url.searchParams.get('at') || '';
+    if (!COORD.test(at)) return fail('Position invalide');
+    if (!(await hit(env, `voyage:trains:${who}`, 90, 3600))) return fail('Trop de demandes, réessaie plus tard', 429);
+    if (!(await spend(env, who, 'eu', 1))) return fail(FULL, 429);
+    const res = await around(env, at, url.searchParams.get('wide') === '1');
+    return res.ok ? json(await res.json()) : fail('Trains indisponibles', 502);
+  }
   if (path === '/api/metro' && method === 'GET') {
     const at = url.searchParams.get('at') || '';
     if (!COORD.test(at)) return fail('Position invalide');

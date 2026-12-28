@@ -2,10 +2,15 @@
 // Le cron du Worker et chaque ouverture du carnet la relancent si elle s'est arrêtée.
 import { DurableObject } from 'cloudflare:workers';
 import { cron } from './notify.js';
+import { trainsAround } from './trains.js';
 import { getJson, setKv, kk } from './store.js';
 
 export class PlannerClock extends DurableObject {
-  async fetch() {
+  async fetch(req) {
+    const url = new URL(req.url);
+    if (url.pathname === '/trains') {
+      try { return Response.json(await trainsAround(url.searchParams.get('at').split(',').map(Number), url.searchParams.has('wide'))); } catch (e) { console.error('trains', e.message); return new Response(null, { status: 502 }); }
+    }
     const next = await this.ctx.storage.getAlarm();
     if (next == null || next < Date.now() - 120000) await this.ctx.storage.setAlarm(Date.now() + 1000);
     return new Response('ok');
@@ -23,4 +28,6 @@ export class PlannerClock extends DurableObject {
     } catch (e) { console.error('horloge', e.stack || e.message); }
   }
 }
+// Instance à part : elle ne réveille jamais l'horloge.
+export const around = (env, at, wide) => env.CLOCK.get(env.CLOCK.idFromName('trains')).fetch(`https://horloge/trains?at=${at}${wide ? '&wide' : ''}`);
 export const wind = (env) => env.CLOCK && env.CLOCK.get(env.CLOCK.idFromName('clock')).fetch('https://clock/');

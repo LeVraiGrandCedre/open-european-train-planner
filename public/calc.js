@@ -45,6 +45,27 @@ export function topSpeed(list, best = 0) {
   return best;
 }
 
+// ---- les autres trains de ma ligne
+// Position d'un train entre deux instantanés.
+export function shotAt(t, at, step, now) {
+  const f = Math.max(0, Math.min(t.pts.length - 1, (now - at) / step)), n = Math.min(t.pts.length - 2, Math.floor(f)), u = f - n;
+  return [0, 1].map((k) => t.pts[n][k] + u * (t.pts[n + 1][k] - t.pts[n][k]));
+}
+// Ceux qui roulent sur ma voie ou celle d'à côté : devant (km > 0) ou derrière, même sens ou en face, et quand on se croise.
+export function onLine(line, cum, km, kmh, data, now, skip = () => false) {
+  const out = [];
+  for (const t of data.trains) {
+    if (skip(t)) continue;
+    const a = project(line, cum, t.pts[0]), b = project(line, cum, t.pts.at(-1)), c = project(line, cum, shotAt(t, data.at, data.step, now));
+    if (a.off > 0.9 || c.off > 0.9 || b.off > 25 || Math.abs(b.km - a.km) < 0.3) continue;
+    const same = b.km > a.km, gap = c.km - km;
+    if (Math.abs(gap) < 0.4 && same) continue;
+    out.push({ ...t, same, gap, meet: !same && gap > 0 && kmh + t.kmh > 20 ? (gap / (kmh + t.kmh)) * 3600e3 : null });
+  }
+  // Une même rame publiée deux fois se suit elle-même à moins de 5 km : on n'en garde qu'une.
+  return out.sort((x, y) => y.gap - x.gap).filter((t, n, all) => !all.slice(0, n).some((o) => o.same === t.same && o.kmh > 120 && Math.abs(o.gap - t.gap) < 5));
+}
+
 // ---- Eurostar vers ou depuis Londres : contrôles avant d'embarquer.
 // Le billet demande d'être là 60 min avant, les portiques ferment 30 min avant ; on vise 15 min de plus.
 export function gates(i) {

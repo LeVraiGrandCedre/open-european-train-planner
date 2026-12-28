@@ -23,6 +23,7 @@ const cost = fc.record({ chf: fc.integer({ min: 1, max: 5_000_000 }).map((n) => 
 const costs = fc.array(cost, { maxLength: 60 });
 import { gareOf, quayKeys, GARES } from '../public/gare.js';
 import { londonLines, otherLines, inLondon } from '../src/metro.js';
+import { unpack, shots, pick } from '../src/trains.js';
 import { existsSync, readFileSync } from 'node:fs';
 test('dépenses : ce que l’un doit est exactement ce que l’autre attend', () => check(fc.property(costs, (c) => { assert.equal(calc.balance(c, 'owner') + calc.balance(c, 'partner'), 0); })));
 test('dépenses : l’ordre de saisie ne change rien', () => check(fc.property(costs, (c) => { assert.equal(calc.balance(c, 'owner'), calc.balance([...c].reverse(), 'owner')); })));
@@ -338,4 +339,19 @@ test('dépenses : catégories sur des libellés variés', () => {
   const rides = ['Train Nightjet Wien → Roma', 'Train Oslo → Bergen', 'Eurostar Bruxelles → London', 'Pass Interrail Nora', 'Pass Interrail TK', 'Pass Interrail Léo', 'TGV Lyon → Barcelona', 'Réservation Frecciarossa Milano → Napoli', 'Ferry Holyhead → Dublin', 'Train Praha → Budapest', 'Réservation Snälltåget Malmö → Berlin', 'TGV Lyria Zürich → Paris', 'LNER York → Aberdeen', 'Avanti Chester → London', 'Train Inverness → Kyle of Lochalsh', 'Ferry Kiel → Göteborg', 'Night Riviera Sleeper, London → Penzance', 'Réservations Renfe Madrid → Sevilla', 'Tram Lisboa', 'Bus Split → Mostar'];
   for (const t of nights) assert.equal(calc.guess(t), 'logement', t);
   for (const t of rides) assert.equal(calc.guess(t), 'transport', t);
+});
+test('Trains autour : positions, sens, croisement, doublons', () => {
+  const pack = (l, d) => { let out = '', a = 0, b = 0; const f = 10 ** d, w = (n) => { let v = n < 0 ? ~(n << 1) : n << 1; while (v >= 32) { out += String.fromCharCode((32 | (v & 31)) + 63); v >>= 5; } out += String.fromCharCode(v + 63); }; for (const [x, y] of l) { const p = Math.round(x * f), q = Math.round(y * f); w(p - a); w(q - b); a = p; b = q; } return out; };
+  const pts = [[50, 2.5], [50.5, 2.7], [51, -0.1]]; assert.deepEqual(unpack(pack(pts, 4), 4), pts);
+  const now = Date.parse('2027-05-12T14:00:00Z'), iso = (m) => new Date(now + m * 60000).toISOString();
+  const seg = (name, a, b, dep, arr, x = {}) => ({ mode: 'HIGHSPEED_RAIL', trips: [{ displayName: name }], from: { name: 'A', lat: a[0], lon: a[1] }, to: { name: 'B', lat: b[0], lon: b[1] }, departure: iso(dep), arrival: iso(arr), scheduledDeparture: iso(dep), scheduledArrival: iso(arr), polyline: pack([a, b], 4), ...x });
+  const S = [49, 2], N = [51, 2], line = [S, N], cum = calc.kms(line), L = cum[1];
+  const h = shots(seg('x', S, N, -30, 30), now); assert.ok(Math.abs(h.pts[0][0] - 50) < 0.001 && Math.abs(h.kmh - L) < 2 && h.pts.length === 11);
+  const list = pick([seg('EST 1', S, N, -40, 20), seg('EST 2', N, S, -20, 40), seg('EST 3', S, N, -20, 40), seg('EST 2b', N, S, -20, 40), seg('EST 4', S, N, 10, 70), seg('EST 5', S, N, -70, -10), seg('bus', S, N, -30, 30, { mode: 'BUS' })], [50, 2], 200, now);
+  assert.deepEqual(list.map((t) => t.name).sort(), ['Eurostar 1', 'Eurostar 2', 'Eurostar 3']);
+  const o = calc.onLine(line, cum, L / 2, L, { at: now, step: 30000, trains: list }, now); // moi : au milieu, vers le nord
+  assert.deepEqual(o.map((t) => [t.name, t.same, t.gap > 0]), [['Eurostar 1', true, true], ['Eurostar 2', false, true], ['Eurostar 3', true, false]]);
+  assert.ok(Math.abs(o[1].meet / 60000 - 5) < 0.2, String(o[1].meet)); // 1/6 de la ligne à refermer à deux fois la vitesse
+  assert.equal(calc.onLine(line, cum, L / 2, L, { at: now, step: 30000, trains: list }, now, (t) => t.name === 'Eurostar 2').length, 2);
+  const far = pick([seg('EST 9', [49, 4], [51, 4], -30, 30)], [50, 2], 200, now); assert.equal(calc.onLine(line, cum, L / 2, L, { at: now, step: 30000, trains: far }, now).length, 0);
 });

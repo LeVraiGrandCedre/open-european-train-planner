@@ -114,5 +114,8 @@
  "Special Service",
  "Service Closed",
  "Bus Service",
- "No Service"
+ "No Service",
+ "vpane {0}",
+ "seg dark",
+ "trains {0}"
 ]
