@@ -25,11 +25,10 @@ The screenshots show a made-up trip.
 - **Metros** at those stations: next departures and disruptions.
 - **Eurostar check-in**: when to leave from where you are, with a reminder, before the gates close.
 - **Door-to-door search** across Europe, and departures around you.
-- **Notifications** for departures, platform changes, delays and connections at risk. They stay quiet while you are still on the previous train.
+- **Few notifications**: tomorrow’s first departure, one reminder before each train, platform changes, real delays, connections at risk, and a welcome note in a new city.
+- **Light on free services**: answers are cached and shared between travellers, asked rarely until the last hour, and capped per hour.
 - **Shared expenses** for two, in CHF, EUR and GBP, balanced in CHF.
-- **A Now screen** that only shows what helps at this moment: the current step, then two to five tools. On board you get speed, nearby trains, the view and the stops; before a train, the station plan and departures; in town, how to go somewhere.
-- **Out the window**: peaks, lakes, castles and moors along your line, which side to look, and when. Found ahead of time on OpenStreetMap for the daylight part of each trip, then kept offline.
-- **Welcome notes**: when you reach a city, the local time, weather, exchange rate and what comes next; daylight after a night train; the total when you get home.
+- **Three tabs.** Trip: the current step, three or four shortcuts that fit it, then the rest of the day. Map: your journey, and a search to go anywhere. Wallet: tickets and shared expenses.
 - **On board screen**: a speedometer (GPS speed, line limit, top speed) that works offline, but not in tunnels, and the other trains on your line: ahead, behind, and when the next one passes you. Their positions are estimated from timetables and announced delays, except in Finland and Norway, which publish real ones.
 - **Seat reservations** with a reminder to cancel a backup seat bought from Czech Railways.
 - **CO₂** of the trip compared with flying, weather, calendar, offline map.

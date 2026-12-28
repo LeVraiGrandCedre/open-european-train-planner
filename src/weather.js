@@ -1,4 +1,4 @@
-// Météo : institut norvégien MET (monde entier, gratuit, sans clé). Un lieu par passage, rafraîchi toutes les 3 h.
+// Météo : institut norvégien MET (monde entier, gratuit, sans clé). Un lieu par passage, rafraîchi toutes les 6 h.
 import { getJson, setKv, kk } from './store.js';
 import { local } from './routes.js';
 import { agent } from './config.js';
@@ -39,10 +39,10 @@ export function current(series, now) {
   const next = wet(s) ? null : series.slice(n + 1).find((x) => Date.parse(x.time) < now + 6 * 3600e3 && wet(x));
   return { t: Math.round(s.data.instant.details.air_temperature), sky: code(s), wet: wet(s), next: next?.time || null, wind: Math.round((s.data.instant.details.wind_speed || 0) * 3.6) };
 }
-// À l'endroit où l'on est, à 10 km près : seule cette zone arrondie est envoyée. Une réponse sert 30 min, à tout le monde.
+// À l'endroit où l'on est, à 10 km près : seule cette zone arrondie est envoyée. Une réponse sert une heure, à tout le monde.
 export async function skyAt(env, at, now = Date.now()) {
   const k = at.split(',').map((x) => Number(x).toFixed(1)).join(), id = `live:sky:${k}`, old = await getJson(env, id);
-  if (old && now - old.at < 30 * 60000) return old.data;
+  if (old && now - old.at < 60 * 60000) return old.data;
   const data = current(await met(k.split(',')), now);
   await setKv(env, id, JSON.stringify({ at: now, data }));
   return data;
@@ -50,9 +50,9 @@ export async function skyAt(env, at, now = Date.now()) {
 export async function weather(env, trip, now, t = 'main') {
   const all = (await getJson(env, kk(t, 'meteo'))) || {}, keys = spots(trip, await getJson(env, kk(t, 'geo')));
   const k = keys.sort((a, b) => (all[a]?.at || 0) - (all[b]?.at || 0))[0];
-  if (!k || now - (all[k]?.at || 0) < 3 * 3600e3) return;
+  if (!k || now - (all[k]?.at || 0) < 6 * 3600e3) return;
   const p = k.split(',').map(Number);
-  all[k] = { ...all[k], at: now - 2.5 * 3600e3 }; // en cas d'échec : nouvel essai dans 30 min, l'ancienne prévision reste
+  all[k] = { ...all[k], at: now - 5.5 * 3600e3 }; // en cas d'échec : nouvel essai dans 30 min, l'ancienne prévision reste
   try {
     all[k] = { at: now, days: daily(await met(p), zoneOf(p)) };
   } catch (e) { console.error('météo', e.message); }

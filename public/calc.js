@@ -292,17 +292,3 @@ export function weatherPlaces(items, geo, d) {
   return out.slice(-4);
 }
 export const spot = ([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`;
-
-// Hauteur du soleil au-dessus de l'horizon, en degrés, à un instant et un endroit.
-export function sunAlt(ms, [lat, lon]) {
-  const r = Math.PI / 180, d = ms / 864e5 - 10957.5, g = (357.529 + 0.98560028 * d) * r, l = (280.459 + 0.98564736 * d + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * r, e = 23.439 * r;
-  const dec = Math.asin(Math.sin(e) * Math.sin(l)), ra = Math.atan2(Math.cos(e) * Math.sin(l), Math.cos(l)), h = (280.46061837 + 360.98564736629 * d + lon) * r - ra;
-  return Math.asin(Math.sin(lat * r) * Math.sin(dec) + Math.cos(lat * r) * Math.cos(dec) * Math.cos(h)) / r;
-}
-// Côté d'un point quand on roule le long du tracé, dans le sens de la marche.
-export function sideOf(line, cum, km, p) {
-  const a = pointAt(line, cum, Math.max(0, km - 0.6)), b = pointAt(line, cum, Math.min(cum.at(-1), km + 0.6)), kx = Math.cos((a[0] * Math.PI) / 180);
-  return (b[1] - a[1]) * kx * (p[0] - a[0]) - (b[0] - a[0]) * (p[1] - a[1]) * kx > 0 ? 'gauche' : 'droite';
-}
-// Ce qu'on voit par la fenêtre : { km, off, side, name, kind, ele }. Prochain repère d'abord ; « seen » : passé depuis moins de 2 km.
-export const ahead = (vues, km) => (vues || []).filter((v) => v.km > km - 1).sort((a, b) => a.km - b.km);

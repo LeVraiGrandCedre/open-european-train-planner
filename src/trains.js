@@ -65,10 +65,10 @@ export function pick(list, p, reach, now, fixes = null) {
 const kept = new Map();
 export async function trainsAround(p, wide, now = Date.now()) {
   const reach = wide ? 100 : 40, c = p.map((x) => Math.round(x * 5) / 5), key = `${c}|${wide}`, old = kept.get(key), dy = reach / 111, dx = dy / Math.cos((c[0] * Math.PI) / 180);
-  let list = old && now - old.at < 45000 ? old.list : null;
+  let list = old && now - old.at < 4 * 60000 ? old.list : null;
   if (!list) {
     const iso = (t) => new Date(t).toISOString().slice(0, 19) + 'Z';
-    const res = await fetch(`https://api.transitous.org/api/v5/map/trips?${new URLSearchParams({ min: `${(c[0] - dy).toFixed(3)},${(c[1] - dx).toFixed(3)}`, max: `${(c[0] + dy).toFixed(3)},${(c[1] + dx).toFixed(3)}`, startTime: iso(now), endTime: iso(now + 120000), zoom: '7', precision: '4' })}`, { headers: { 'User-Agent': agent() }, signal: AbortSignal.timeout(12000) });
+    const res = await fetch(`https://api.transitous.org/api/v5/map/trips?${new URLSearchParams({ min: `${(c[0] - dy).toFixed(3)},${(c[1] - dx).toFixed(3)}`, max: `${(c[0] + dy).toFixed(3)},${(c[1] + dx).toFixed(3)}`, startTime: iso(now), endTime: iso(now + 6 * 60000), zoom: '7', precision: '4' })}`, { headers: { 'User-Agent': agent() }, signal: AbortSignal.timeout(12000) });
     if (!res.ok) throw new Error(`trains ${res.status}`);
     list = (await res.json()).filter((s) => KIND[s.mode]);
     if (kept.size > 4) kept.clear();

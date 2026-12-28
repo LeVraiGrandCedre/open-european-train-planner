@@ -125,5 +125,6 @@
  "Trains",
  "Fort",
  "Monument",
- "[out:json][timeout:25][bbox:{0}];(nwr[historic~\"^(castle|fort|monument|aqueduct|abbey)$\"][wikidata][wikipedia];nwr[natural~\"^(water|bay|strait|moor|heath|peak)$\"][name][wikidata];nwr[man_made~\"^(bridge|lighthouse|telescope)$\"][wikidata][wikipedia];nwr[building~\"^(cathedral|castle|palace)$\"][wikidata];nwr[leisure=stadium][wikidata][wikipedia];nwr[waterway=dam][wikidata];nwr[tourism~\"^(attraction|theme_park)$\"][wikidata][wikipedia];);out tags bb 1500;"
+ "Plan",
+ "hero card solde"
 ]

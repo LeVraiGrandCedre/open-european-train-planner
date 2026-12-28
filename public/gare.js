@@ -54,7 +54,10 @@ const TXT = { wc: 'WC', info: 'i', metro: 'M' };
 export function plan(host, text, { quay = null, metro = 'M', onlevel } = {}) {
   const svg = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement, [, , W, H] = svg.getAttribute('viewBox').split(' ').map(Number);
   svg.classList.add('gare'); svg.removeAttribute('viewBox'); svg.setAttribute('role', 'img');
-  const world = s('g', { class: 'monde' }), levels = [...svg.querySelectorAll('.niv')];
+  const world = s('g', { class: 'monde' }), every = [...svg.querySelectorAll('.niv')], ways = (l) => l.querySelectorAll('.pi[data-k=exit],.pi[data-k=metro]').length;
+  // Étages utiles : ceux où l'on prend un train ou un métro, et le hall aux plus nombreuses sorties.
+  const hall = every.filter((l) => !l.dataset.quais && !l.querySelector('.quai.m') && ways(l)).sort((a, b) => ways(b) - ways(a))[0];
+  const levels = every.filter((l) => l.dataset.quais || l.querySelector('.quai.m') || l === hall);
   world.append(...levels); svg.replaceChildren(world); host.replaceChildren(svg);
   const want = new Set(quayKeys(quay, levels.flatMap((l) => l.dataset.quais.split(' ')))), has = (e) => (e.dataset.q || '').split(' ').some((x) => want.has(x));
   const main = levels.find((l) => l.dataset.quais.split(' ').some((x) => want.has(x))) || levels.find((l) => l.dataset.n === svg.dataset.main) || levels[0];
@@ -62,32 +65,44 @@ export function plan(host, text, { quay = null, metro = 'M', onlevel } = {}) {
   const marks = [];
   for (const g of svg.querySelectorAll('.pq,.pi,.pm')) {
     const label = g.textContent, kind = g.dataset.k, on = g.classList.contains('pq') && has(g); g.textContent = '';
-    if (kind) { g.append(s('circle', { r: 10 })); g.append(PIC[kind] ? s('path', { d: PIC[kind], transform: 'scale(.85)' }) : Object.assign(s('text', { y: 3.6 }), { textContent: kind === 'metro' ? metro : TXT[kind] })); }
-    else { const t = on ? [...want].filter((x) => g.dataset.q.split(' ').includes(x)).join('/') : label, w = Math.max(20, t.length * (g.classList.contains('pm') ? 6.4 : 7.4) + 11) * (on ? 1.5 : 1), h = on ? 32 : 19; g.append(s('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: on ? 8 : 5 }), Object.assign(s('text', { y: on ? 6.5 : 4.4 }), { textContent: t })); g.dataset.w = w; }
+    if (kind) { g.append(s('circle', { r: 13 })); g.append(PIC[kind] ? s('path', { d: PIC[kind], transform: 'scale(1.05)' }) : Object.assign(s('text', { y: 4.4 }), { textContent: kind === 'metro' ? metro : TXT[kind] })); }
+    else { const t = on ? [...want].filter((x) => g.dataset.q.split(' ').includes(x)).join('/') : label, w = Math.max(23, t.length * (g.classList.contains('pm') ? 6.8 : 8.2) + 11) * (on ? 1.6 : 1), h = on ? 36 : 22; g.append(s('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: on ? 8 : 5 }), Object.assign(s('text', { y: on ? 8 : 5 }), { textContent: t })); g.dataset.w = w; }
     if (on) { g.classList.add('on'); g.parentNode.append(g); }
-    marks.push({ g, x: +g.dataset.x, y: +g.dataset.y, on, w: (+g.dataset.w || 20) + 3, h: on ? 34 : 21, lv: g.closest('.niv'), rank: on ? 0 : g.classList.contains('pq') ? 1 : g.classList.contains('pm') ? 2 : ['metro', 'exit', 'wc', 'lift', 'bag', 'tick', 'info', 'wait'].indexOf(kind) + 3 });
+    marks.push({ g, x: +g.dataset.x, y: +g.dataset.y, on, w: (+g.dataset.w || 26) + 2, h: on ? 38 : 24, tilt: +g.dataset.p || 0, dir: +g.dataset.s || -1, kind, lv: g.closest('.niv'), rank: on ? 0 : g.classList.contains('pq') ? 1 : g.classList.contains('pm') ? 2 : ['exit', 'metro', 'wc', 'tick', 'lift', 'bag', 'info', 'wait'].indexOf(kind) + 3 });
   }
   marks.sort((a, b) => a.rank - b.rank);
   for (const e of svg.querySelectorAll('.quai[data-q],.bord')) if (has(e)) e.classList.add('on');
-  let k = 1, x = 0, y = 0, cur = main, fit = 1;
+  svg.classList.toggle('cherche', want.size > 0 && marks.some((m) => m.on));
+  let k = 1, x = 0, y = 0, cur = main, fit = 1, base = 1;
   const draw = () => {
     world.setAttribute('transform', `translate(${x} ${y}) scale(${k})`);
     // Les repères se cachent plutôt que de se chevaucher ; en zoomant, ils apparaissent.
-    const put = [];
+    // D'abord quais, sorties, métro, toilettes et billets. En s'approchant : ascenseurs et escaliers.
+    const put = [], near = k > base * 1.4; svg.classList.toggle('pres', near);
     for (const m of marks) {
       if (m.lv !== cur) continue;
-      const px = m.x * k, py = m.y * k, hit = put.some((o) => Math.abs(o.px - px) < (o.w + m.w) / 2 && Math.abs(o.py - py) < (o.h + m.h) / 2);
-      m.g.style.display = hit ? 'none' : ''; if (hit) continue;
-      put.push({ px, py, w: m.w, h: m.h }); m.g.setAttribute('transform', `translate(${m.x} ${m.y}) scale(${1 / k})`);
+      const far = m.kind && !near && !/^(exit|metro|wc|tick)$/.test(m.kind);
+      // Un numéro serré entre deux autres glisse le long de son quai, sur une deuxième puis une troisième ligne.
+      let at = null;
+      for (let n = 0; n < (far ? 0 : m.g.classList.contains('pq') ? 3 : 1) && !at; n++) {
+        const dy = (n * 25 * m.dir) / k, wx = m.x + dy * m.tilt, wy = m.y + dy, px = wx * k, py = wy * k;
+        if (!put.some((o) => Math.abs(o.px - px) < (o.w + m.w) / 2 && Math.abs(o.py - py) < (o.h + m.h) / 2)) at = { wx, wy, px, py };
+      }
+      m.g.style.display = at ? '' : 'none'; if (!at) continue;
+      put.push({ px: at.px, py: at.py, w: m.w, h: m.h }); m.g.setAttribute('transform', `translate(${at.wx} ${at.wy}) scale(${1 / k})`);
     }
   };
   let queued = false; const paint = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; draw(); }); } };
   const size = () => host.getBoundingClientRect();
   const hold = () => { const b = size(); k = Math.max(fit * .8, Math.min(12, k)); x = Math.min(b.width * .6, Math.max(b.width * .4 - W * k, x)); y = Math.min(b.height * .6, Math.max(b.height * .4 - H * k, y)); };
-  const whole = () => { const b = size(); fit = k = Math.min(b.width / W, b.height / H) || 1; x = (b.width - W * k) / 2; y = (b.height - H * k) / 2; draw(); };
-  // À l'ouverture : toute la gare, ou plus près autour de mon quai.
-  const start = () => { whole(); const m = marks.find((v) => v.on && v.lv === cur); if (m) { const b = size(); k = Math.max(fit * 1.9, Math.min(3, b.width / 190)); x = b.width / 2 - m.x * k; y = b.height * .5 - m.y * k; hold(); draw(); } };
-  const level = (n) => { cur = levels.find((l) => l.dataset.n === String(n)) || cur; for (const l of levels) l.style.display = l === cur ? '' : 'none'; draw(); onlevel?.(cur.dataset.n); };
+  const whole = () => { const b = size(); fit = k = Math.min(b.width / W, b.height / H) || 1; x = (b.width - W * k) / 2; y = (b.height - H * k) / 2; base = k; draw(); };
+  // À l'ouverture : la largeur de la gare, calée sur les numéros de quai (le mien au milieu s'il est connu).
+  const start = () => {
+    whole(); const b = size(), nums = marks.filter((v) => v.lv === cur && v.g.classList.contains('pq')), m = nums.find((v) => v.on) || nums.sort((a, c) => a.y - c.y)[nums.length >> 1]; if (!m) return;
+    const xs = nums.map((v) => v.x), wide = Math.max(60, Math.max(...xs) - Math.min(...xs) + 50); k = Math.max(fit, Math.min(4, (b.width * .92) / wide, fit * (+svg.dataset.cul ? 4 : 2.8))); if (m.on) k = Math.max(k, Math.min(2.4, b.width / 200)); base = k;
+    const cul = +svg.dataset.cul; x = m.on ? b.width / 2 - m.x * k : (b.width - (Math.max(...xs) + Math.min(...xs)) * k) / 2; y = b.height * (cul > 0 ? .58 : cul < 0 ? .4 : .5) - m.y * k; hold(); draw();
+  };
+  const level = (n) => { const was = cur; cur = levels.find((l) => l.dataset.n === String(n)) || cur; for (const l of levels) l.style.display = l === cur ? '' : 'none'; if (cur !== was) start(); else draw(); onlevel?.(cur.dataset.n); };
   const zoom = (f, cx, cy) => { const o = k; k = Math.max(fit * .8, Math.min(12, k * f)); x = cx - ((cx - x) * k) / o; y = cy - ((cy - y) * k) / o; hold(); paint(); };
   const pts = new Map(); let gap = 0, tap = 0;
   const at = (e) => { const b = size(); return [e.clientX - b.left, e.clientY - b.top]; };
@@ -101,5 +116,5 @@ export function plan(host, text, { quay = null, metro = 'M', onlevel } = {}) {
   svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
   svg.addEventListener('wheel', (e) => { e.preventDefault(); zoom(Math.exp(-e.deltaY / 300), ...at(e)); }, { passive: false });
   level(cur.dataset.n); start();
-  return { level, zoom: (f) => { const b = size(); zoom(f, b.width / 2, b.height / 2); }, reset: start, found: marks.some((m) => m.on), north: +svg.dataset.nord, levels: levels.map((l) => ({ n: l.dataset.n, quays: l.dataset.quais.split(' ').filter(Boolean), metro: !!l.querySelector('.quai.m') })), now: () => cur.dataset.n };
+  return { level, zoom: (f) => { const b = size(); zoom(f, b.width / 2, b.height / 2); }, reset: start, found: marks.some((m) => m.on), north: +svg.dataset.nord, levels: levels.filter((l, n) => l.dataset.quais || l === hall || !levels.slice(0, n).some((x) => !x.dataset.quais && x !== hall)).map((l) => ({ n: l.dataset.n, quays: l.dataset.quais.split(' ').filter(Boolean), metro: !!l.querySelector('.quai.m') })), now: () => cur.dataset.n };
 }

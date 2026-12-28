@@ -1,7 +1,7 @@
 import { unzip } from '/zip.js';
 import * as carte from '/map.js';
 import { plan, gareOf } from '/gare.js';
-import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, carbon, resState, legLate, weatherPlaces, spot, gates, leaveState, rideText, speedOf, topSpeed, shotAt, onLine, passing, oncomingSide, sunAlt, ahead } from '/calc.js';
+import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, carbon, resState, legLate, weatherPlaces, spot, gates, leaveState, rideText, speedOf, topSpeed, shotAt, onLine, passing, oncomingSide } from '/calc.js';
 
 const $ = (s) => document.querySelector(s);
 const main = $('#main');
@@ -12,7 +12,7 @@ const both = () => PAIR.map((x) => NAMES[x]).join(' & ');
 // Voyage affiché : « main » est le voyage commun. home : l'accueil, avec tous ses voyages.
 let tid = 'main', home = false;
 const withTrip = (path, t = tid) => (t === 'main' ? path : `${path}${path.includes('?') ? '&' : '?'}t=${t}`);
-let me = null, tab = 'now', day = null, pos = null, posAt = 0, speed = null, posError = false, focus = null;
+let me = null, tab = 'day', day = null, pos = null, posAt = 0, speed = null, posError = false, focus = null;
 const live = {};
 
 // Construit des éléments sans jamais injecter de HTML.
@@ -40,7 +40,7 @@ const ICONS = {
   day: 'M5 5h14v15H5ZM5 10h14M9 3v4M15 3v4', map: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2ZM9 4v14M15 6v14',
   today: 'M6 4v16M6 6.500h.01M6 12h.01M6 17.500h.01M10.500 6.500H20M10.500 12H17M10.500 17.500H20',
   sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400', part: 'M8 7.500a3.500 3.500 0 0 1 6.300-1M8.500 2v1.500M3.500 7.500H5M4.600 3.600l1 1M8 20h9a4 4 0 0 0 .6-7.950A5.500 5.500 0 0 0 7 13.200 3.450 3.450 0 0 0 8 20Z', cloud: 'M7 19h10a4.500 4.500 0 0 0 .7-8.950A6 6 0 0 0 6 11.200 3.950 3.950 0 0 0 7 19Z', rain: 'M7 15h10a4 4 0 0 0 .6-7.950A5.500 5.500 0 0 0 6.500 8 3.550 3.550 0 0 0 7 15ZM8 18l-1 3M12.500 18l-1 3M17 18l-1 3', snow: 'M7 15h10a4 4 0 0 0 .6-7.950A5.500 5.500 0 0 0 6.500 8 3.550 3.550 0 0 0 7 15ZM8 19h.01M12 21h.01M16 19h.01', fog: 'M7 12h10a4 4 0 0 0 .3-7.950A5.500 5.500 0 0 0 6.500 5.200 3.450 3.450 0 0 0 7 12ZM4 16h16M6 20h12', storm: 'M7 14h10a4 4 0 0 0 .6-7.950A5.500 5.500 0 0 0 6.500 7 3.550 3.550 0 0 0 7 14ZM12.500 14l-2.500 4h4l-2.500 4',
-  now: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM12 8v4.500l3 1.500', prev: 'M15 5l-7 7 7 7', eye: 'M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12ZM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5Z',
+  wallet: 'M4 7.500A2.500 2.500 0 0 1 6.500 5H17v3M4 7.500V17a2 2 0 0 0 2 2h14V8H4.500M16.500 13.500h.01', prev: 'M15 5l-7 7 7 7',
   more: 'M5 12h.01M12 12h.01M19 12h.01', ok: 'M5 12.500l4.500 4.500L19 7.500', copy: 'M9 9h11v11H9ZM5 15H4V4h11v1',
   out: 'M8 16 17 7M9 7h8v8', next: 'M9 5l7 7-7 7', arrow: 'M12 20V5M5.500 11.500 12 5l6.500 6.500', me: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v3M12 19v3M2 12h3M19 12h3',
   route: 'M6 19h.01M18 5h.01M6 16V9a3 3 0 0 1 6 0v6a3 3 0 0 0 6 0V8', board: 'M4 5h16v11H4ZM8 9h8M8 12h5M9 20h6', coach: 'M5 4h14a1 1 0 0 1 1 1v12H4V5a1 1 0 0 1 1-1ZM4 12h16M7.500 14.500h.01M16.500 14.500h.01M6 17v3M18 17v3', metro: 'M4 18 8 6l4 8 4-8 4 12M2.500 18h3M18.500 18h3',
@@ -126,7 +126,7 @@ function gotPosition(p) {
   pos = [p.coords.latitude, p.coords.longitude]; posAt = Date.now(); posError = waiting = false; if (Date.now() - asked > 30000) tries = 0; noteSpeed(p);
   carte.locate(pos);
   document.dispatchEvent(new Event('position'));
-  if (first && tab === 'now' && !stack.length) render();
+  if (first && tab === 'day' && !stack.length) render();
   loadHere();
   freshWay();
   loadLeave();
@@ -191,7 +191,7 @@ function sheet(title, ...body) {
   if ($('#sbody .mapbox')) $('#map').append($('.mapbox'));
   $('#stitle').textContent = title;
   $('#sbody').replaceChildren(...body.flat(3).filter(Boolean));
-  open($('#sheet'), () => { if (/^(now|day|map)$/.test(tab)) render(); });
+  open($('#sheet'), () => { if (/^(day|map)$/.test(tab)) render(); });
   $('#sheet').scrollTop = 0;
 }
 let lock = null, blobs = [];
@@ -326,7 +326,7 @@ async function loadLeave() {
   const { km } = vector(pos, e.path[0]);
   if (km > 60 || (leaving?.id === e.id && Date.now() - leaving.at < (vector(pos, leaving.from).km > 0.3 ? 1 : 5) * MIN)) return;
   leaving = { id: e.id, from: pos, at: Date.now(), busy: true };
-  try { const w = await api(`leave?${new URLSearchParams({ id: e.id, from: pos.map((x) => x.toFixed(4)).join() })}`); if (w) { me.leave = { ...me.leave, [e.id]: { ...w, k: e.start } }; if (tab === 'now' && !stack.length) render(); } } catch {}
+  try { const w = await api(`leave?${new URLSearchParams({ id: e.id, from: pos.map((x) => x.toFixed(4)).join() })}`); if (w) { me.leave = { ...me.leave, [e.id]: { ...w, k: e.start } }; if (tab === 'day' && !stack.length) render(); } } catch {}
   leaving.busy = false;
 }
 // L'étape qui mène à l'Eurostar : un compte à rebours, puis les heures dans l'ordre.
@@ -430,7 +430,7 @@ async function loadHere() {
   const k = pos.map((x) => x.toFixed(1)).join(), age = Date.now() - (here?.at || 0);
   if (here?.busy || age < 10 * MIN || (here?.k === k && age < 30 * MIN)) return;
   here = { ...here, busy: true };
-  try { here = { k, at: Date.now(), w: await api(`sky?at=${k}`) }; if (/^(now|day)$/.test(tab) && !stack.length) render(); } catch { here = { ...here, busy: false, at: Date.now() - 25 * MIN }; }
+  try { here = { k, at: Date.now(), w: await api(`sky?at=${k}`) }; if (tab === 'day' && !stack.length) render(); } catch { here = { ...here, busy: false, at: Date.now() - 25 * MIN }; }
 }
 const hereNow = () => here?.w && Date.now() - here.at < 2 * 3600e3 && here.w;
 const forecast = (p, d) => me.meteo?.[spot(p)]?.days?.[d];
@@ -462,12 +462,12 @@ function wayOf(i) {
   if (live_way?.id === i.id) return live_way;
   return base?.line ? { ...base, from: null } : t?.p ? { line: null } : null;
 }
-// Depuis ma position : recalculé si j'ai bougé de plus de 120 m, au plus une fois par minute.
+// Depuis ma position : recalculé si j'ai bougé de plus de 300 m, au plus une fois toutes les 3 min.
 async function freshWay() {
   const t = top && top.type !== 'train' && target(top);
-  if (!t?.p || !pos || !navigator.onLine || Date.now() - asking < MIN) return;
+  if (!t?.p || !pos || !navigator.onLine || Date.now() - asking < 3 * MIN) return;
   const { km } = vector(pos, t.p);
-  if (km > 3 || km < 0.08 || (live_way?.id === top.id && vector(pos, live_way.from).km < 0.12)) return;
+  if (km > 3 || km < 0.08 || (live_way?.id === top.id && vector(pos, live_way.from).km < 0.3)) return;
   asking = Date.now();
   const id = top.id, from = pos;
   try { const w = await api(`way?${new URLSearchParams({ from: from.map((x) => x.toFixed(5)).join(), to: t.p.map((x) => x.toFixed(5)).join() })}`); if (w) { live_way = { ...w, id, from, legs: [{ mode: 'walk', min: w.min }] }; if (tab === 'day' && !stack.length) render(); } } catch {}
@@ -509,7 +509,7 @@ function row(i, d) {
   const s = seatOf(i), [route, svc] = split(i), night = i.type === 'hotel' && i.day < d;
   const sub = i.type === 'train' ? [svc, seatText(s)].filter(Boolean).join(' · ') : (gateTrain(i) && wayTo(gateTrain(i)) && Date.now() < startOf(gateTrain(i)) && `Pars à ${hm(wayTo(gateTrain(i)).go)} pour les contrôles`) || i.info?.[0];
   const time = i.type === 'hotel' ? (night ? '' : hm(i.start)) : i.day < d ? hm(i.stop) : hm(i.start);
-  return h('li', { class: endOf(i) < Date.now() ? 'done' : i === top && tab === 'day' ? 'here' : null }, h('button', { class: 'row', onclick: () => details(i) },
+  return h('li', { class: endOf(i) < Date.now() ? 'done' : null }, h('button', { class: 'row', onclick: () => details(i) },
     badge(i), h('span', { class: 'txt' }, h('b', {}, night ? i.title.split(' (')[0] : route), sub && h('small', {}, sub), i.warn && h('small', { class: 'warn' }, i.warn)), i.type === 'hotel' || !time ? h('time', {}, time || '') : i.day < d ? clock(i.stop, arrDelay(i)) : clock(i.start, depDelay(i))),
     i.type !== 'train' && i.type !== 'walk' && addressOf(i) && h('a', { class: 'btn dots', 'aria-label': `Y aller : ${i.title}`, href: goUrl(target(i) || { address: addressOf(i) }), target: '_blank', rel: 'noopener noreferrer' }, icon('out')));
 }
@@ -587,7 +587,7 @@ const inUK = (p) => p && p[0] > 49.95 && p[1] < 1.4;
 let near_ = null;
 async function loadTrains(i) {
   const wide = !!(i && me.tracks?.[i.id]?.fast?.length), at = fresh() ? pos : i && trainAt(i);
-  if (!at || !navigator.onLine || document.hidden || near_?.busy || (near_?.data && Date.now() - near_.at < MIN && vector(near_.from, at).km < 25)) return;
+  if (!at || !navigator.onLine || document.hidden || near_?.busy || (near_?.data && Date.now() - near_.at < 4 * MIN && vector(near_.from, at).km < 25)) return;
   near_ = { ...near_, busy: true };
   try { near_ = { data: await api(`trains?${new URLSearchParams({ at: at.map((x) => x.toFixed(4)).join(), wide: wide ? '1' : '0' })}`), at: Date.now(), from: at, wide }; } catch (e) { near_ = { ...near_, busy: false, error: e.message, at: Date.now() }; }
 }
@@ -666,30 +666,11 @@ function trainsView(i, host) {
 // Côté de la fenêtre : vu de sa place si on sait dans quel sens elle regarde, sinon dans le sens de la marche.
 const seen = (i, side) => { const s = seatOf(i)?.seat, f = s ? facing(i, s) : null; return { mine: !!f, side: !f || f === 'avant' ? side : side === 'droite' ? 'gauche' : 'droite' }; };
 const lookSide = (i, side) => { const x = seen(i, side); return x.mine ? `à ta ${x.side}` : `à ${x.side}`; };
-const kmOf = (i) => { const r = rideOf(i); if (!r) return null; const g = fresh() ? project(me.tracks[i.id].line, r.cum, pos) : null; return g?.off < 1 ? g.km : kmAt(r.marks, Date.now()); };
-const nextSight = (i) => { const km = kmOf(i); return km == null ? null : ahead(me.vues?.[i.id], km)[0] || null; };
-// ---- par la fenêtre
-function windowView(i, host) {
-  const big = h('div', { class: 'wbig', role: 'status' }), list = h('ol', { class: 'wlist' }); host.replaceChildren(big, list);
-  let order = '';
-  const about = (v) => [v.kind, v.ele && `${chf(v.ele).slice(0, -3)} m`, v.side && v.off >= 0.3 && `${far(v.off)} de la voie`].filter(Boolean).join(' · ');
-  const paint = () => {
-    const r = rideOf(i), km = kmOf(i), all = me.vues?.[i.id] || [], next = km == null ? all : ahead(all, km), v = next[0];
-    if (!v) { big.replaceChildren(h('p', { class: 'wsay' }, 'Plus rien à guetter d’ici l’arrivée.')); return list.replaceChildren(); }
-    // Heure de passage : l'horaire, décalé de l'avance ou du retard vus par le GPS.
-    const drift = km == null || !r ? 0 : Date.now() - timeAt(r.marks, km), at = (x) => (r ? timeAt(r.marks, x.km) + drift : null), left = at(v) - Date.now(), dark = sunAlt(at(v), pointAt(me.tracks[i.id].line, r.cum, v.km)) < -4;
-    big.replaceChildren(v.side ? icon('arrow', seen(i, v.side).side === 'droite' ? 90 : -90) : icon('eye'), h('div', {}, h('p', { class: 'wsay' }, `${v.side ? `Regarde ${lookSide(i, v.side)}` : 'Tout autour de toi'}${left < MIN ? '' : ` dans ${span(left)}`}`), h('b', {}, v.name), h('small', {}, dark ? `${about(v)} · il fera nuit` : about(v))));
-    const k = next.map((x) => x.km).join(); if (k === order) return; order = k;
-    list.replaceChildren(...next.slice(1).map((x) => h('li', {}, h('time', {}, r ? hhmm(at(x)) : ''), h('span', {}, h('b', {}, x.name), h('small', {}, about(x))), h('em', {}, x.side ? seen(i, x.side).side : 'autour'))), h('li', { class: 'wnote' }, `${seen(i, 'droite').mine ? 'Vu de ta place.' : 'Dans le sens de la marche.'} Un arbre ou une colline peut cacher la vue. `, h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener noreferrer' }, '© OpenStreetMap')));
-  };
-  paint(); const timer = setInterval(() => !document.hidden && paint(), 2000);
-  return () => clearInterval(timer);
-}
 function cockpit(i, tab_ = 'speed') {
   const dlg = $('#vite'), body = $('#vtbody'), home_ = $('.mapbox')?.parentNode; let stop = null;
   $('#vttitle').textContent = i ? split(i)[1] || split(i)[0] : 'Vitesse';
-  const pane = h('div', { class: 'vpane' }), pick = (k) => { stop?.(); pane.className = `vpane ${k}`; stop = { speed: speedView, trains: trainsView, window: windowView }[k](i, pane); };
-  body.replaceChildren(h('div', { class: 'seg dark' }, [['speed', 'Vitesse'], ['trains', 'Trains'], ...(me.vues?.[i?.id] ? [['window', 'Fenêtre']] : [])].map(([k, label]) => h('label', {}, h('input', { type: 'radio', name: 'vtab', checked: k === tab_, onchange: () => pick(k) }), h('span', {}, label)))), pane);
+  const pane = h('div', { class: 'vpane' }), pick = (k) => { stop?.(); pane.className = `vpane ${k}`; stop = { speed: speedView, trains: trainsView }[k](i, pane); };
+  body.replaceChildren(h('div', { class: 'seg dark' }, [['speed', 'Vitesse'], ['trains', 'Trains']].map(([k, label]) => h('label', {}, h('input', { type: 'radio', name: 'vtab', checked: k === tab_, onchange: () => pick(k) }), h('span', {}, label)))), pane);
   let lock = null, alive = true;
   const awake = () => { if (alive && !document.hidden) navigator.wakeLock?.request('screen').then((l) => { if (alive) lock = l; else l.release(); }).catch(() => {}); };
   document.addEventListener('visibilitychange', awake);
@@ -738,7 +719,7 @@ function speedView(i, body) {
 const speedBar = (i, run, kmh) => h('button', { class: 'fast', onclick: () => cockpit(i) }, icon('speed'), h('span', {}, run ? 'Ligne à grande vitesse' : 'Vitesse et trains autour'), kmh > 5 ? h('b', {}, `${kmh} km/h`) : run && h('small', {}, `max. ${run.v} km/h`), icon('next'));
 document.addEventListener('position', () => { const v = kmhNow(); for (const e of document.querySelectorAll('.kmh')) e.textContent = v > 5 ? `${v} km/h` : e.dataset.idle || 'Vitesse'; });
 // ---- la gare : plan par étage et métros
-const STEP = 30000;
+const STEP = 60000;
 // Les gares d'une étape : celle où on va, puis celle d'où on vient.
 function garesOf(i) {
   const d = good(i), t = target(i), out = [];
@@ -749,7 +730,7 @@ function garesOf(i) {
 }
 const gareText = async (id) => { const url = `/gares/${id}.svg`, saved = await caches?.match(url).catch(() => null), res = saved || await fetch(url); if (!res.ok) throw new Error('Plan pas encore sur ce téléphone.'); return res.text(); };
 async function gareView(g, tab_ = 'plan') {
-  const dlg = $('#gare'), body = $('#gbody'), stage = h('div', { class: 'gplan' }), rail = h('div', { class: 'floors', role: 'group', 'aria-label': 'Étages' }), said = h('p', { class: 'gsay' }), lines = h('div', { class: 'gmetro' });
+  const dlg = $('#gare'), body = $('#gbody'), stage = h('div', { class: 'gplan' }), rail = h('div', { class: 'floors', role: 'group', 'aria-label': 'Étages' }), lines = h('div', { class: 'gmetro' });
   let timer = null, view = null;
   const pick = (name) => { stage.parentNode.hidden = name !== 'plan'; lines.hidden = name === 'plan'; clearInterval(timer); if (name !== 'plan') { loadMetro(); timer = setInterval(() => dlg.open && !document.hidden && loadMetro(), STEP); } };
   async function loadMetro() {
@@ -758,16 +739,17 @@ async function gareView(g, tab_ = 'plan') {
   }
   const seg = h('div', { class: 'seg' }, [['plan', 'Plan'], ['metro', 'Métro']].map(([k, label]) => h('label', {}, h('input', { type: 'radio', name: 'gtab', checked: k === tab_, onchange: () => pick(k) }), h('span', {}, label))));
   $('#gtitle').textContent = g.label;
-  body.replaceChildren(seg, h('div', { class: 'gwrap' }, stage, rail, said, h('a', { class: 'osm', href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener noreferrer' }, '© OpenStreetMap')), lines);
+  body.replaceChildren(seg, rail, h('div', { class: 'gwrap' }, stage, h('a', { class: 'osm', href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener noreferrer' }, '© OpenStreetMap')), lines);
   if (!dlg.open) open(dlg, () => { clearInterval(timer); body.replaceChildren(); });
   pick(tab_);
   try {
     const text = await gareText(g.id);
-    view = plan(stage, text, { quay: g.quay, metro: /berlin|hamburg|m[uü]nchen|frankfurt|koln|hannover|n[uü]rnberg/.test(g.id) ? 'U' : 'M', onlevel: (n) => { for (const b of rail.children) b.setAttribute('aria-pressed', b.dataset.n === n); const l = b_(n); said.textContent = l?.quays.length ? `Quais ${quaySpan(l.quays)}` : l?.metro ? 'Métro' : 'Accès et couloirs'; } });
-    function b_(n) { return view?.levels.find((l) => l.n === n); }
-    rail.replaceChildren(...(view.levels.length > 1 ? [...view.levels].reverse().map((l) => { const b = h('button', { onclick: () => view.level(l.n) }, l.n.replace('-', '−')); b.dataset.n = l.n; return b; }) : []));
+    view = plan(stage, text, { quay: g.quay, metro: /berlin|hamburg|m[uü]nchen|frankfurt|koln|hannover|n[uü]rnberg/.test(g.id) ? 'U' : 'M', onlevel: (n) => { for (const b of rail.children) b.setAttribute('aria-pressed', b.dataset.n === n); } });
+    // Les étages portent le nom de ce qu'on y trouve, pas un numéro.
+    const name = (l) => (l.quays.length ? `Quais ${quaySpan(l.quays)}` : l.metro ? 'Quais du métro' : 'Accès');
+    rail.replaceChildren(...(view.levels.length > 1 ? [...view.levels].sort((a, b) => b.quays.length - a.quays.length).map((l) => { const b = h('button', { onclick: () => view.level(l.n) }, name(l)); b.dataset.n = l.n; return b; }) : []));
     view.level(view.now());
-    if (g.quay && !view.found) said.textContent = `Quai ${g.quay} : pas repéré sur ce plan`;
+    if (g.quay && !view.found) stage.append(h('p', { class: 'gsay' }, `Quai ${g.quay} : pas repéré sur ce plan`));
   } catch (e) { stage.replaceChildren(h('p', { class: 'said' }, navigator.onLine ? 'Plan indisponible.' : 'Plan pas encore sur ce téléphone.')); }
 }
 // « 1 à 8, 11, 12 »
@@ -790,8 +772,8 @@ const gareRows = (i) => garesOf(i).map((g) => act('plan', `${g.label}${g.quay ? 
 // Plans des gares du voyage gardés sur le téléphone.
 async function keepPlans() {
   if (!window.caches || !navigator.onLine) return;
-  const c = await caches.open('tp-gares-v1'), ids = new Set(items().filter((i) => i.type === 'train' && endOf(i) > Date.now()).flatMap((i) => garesOf(i).map((g) => g.id)));
-  for (const id of ids) { const url = `/gares/${id}.svg`; if (!(await c.match(url))) { const res = await fetch(url).catch(() => null); if (res?.ok && res.headers.get('X-App')) await c.put(url, res); } }
+  const c = await caches.open('tp-gares-v2'), ids = new Set(items().filter((i) => i.type === 'train' && endOf(i) > Date.now()).flatMap((i) => garesOf(i).map((g) => g.id)));
+  for (const id of ids) { const url = `/gares/${id}.svg`; if (!(await c.match(url))) { const res = await fetch(url, { cache: 'reload' }).catch(() => null); if (res?.ok && res.headers.get('X-App')) await c.put(url, res); } }
 }
 // ---- CO2
 const kg = (n) => (n < 10 ? n.toFixed(1).replace('.', COMMA) : String(Math.round(n)));
@@ -874,48 +856,39 @@ async function stops(i) {
 }
 let top = null;
 // ---- maintenant : l'étape en cours, les outils qui servent à ce moment-là, et la suite
-const tile = (name, label, sub, onclick, cls) => h('button', { class: 'tile', onclick }, icon(name), h('b', {}, label), sub && h('small', cls ? { class: cls, 'data-idle': 'Compteur' } : {}, sub));
+const tool = (name, label, onclick, cls) => h('button', { onclick }, icon(name), h('span', cls ? { class: cls, 'data-idle': label } : {}, label));
 const aboardOf = (i) => i?.type === 'train' && Date.now() >= startOf(i) && Date.now() < endOf(i);
+// Trois ou quatre raccourcis, ceux qui servent à cette étape. Tout le reste est dans sa fiche.
 function tools(i) {
-  const out = [], now = Date.now(), train = i?.type === 'train', g = i && garesOf(i)[0];
-  if (aboardOf(i)) {
-    const view = nextSight(i), r = rideOf(i), stop = r?.stops.find((x, n) => n && x.at > now);
-    out.push(tile('speed', 'Vitesse', kmhNow() > 5 ? `${kmhNow()} km/h` : 'Compteur', () => cockpit(i), 'kmh'));
-    if (r) out.push(tile('train', 'Trains autour', 'Devant, derrière, en face', () => cockpit(i, 'trains')));
-    if (me.vues?.[i.id]) out.push(tile('eye', 'Par la fenêtre', view ? `${view.name}${view.side ? `, ${lookSide(i, view.side)}` : ''}` : 'Plus rien à guetter', () => cockpit(i, 'window')));
-    if (stop) out.push(tile('route', 'Arrêts', stop.name.replace(/ \(\d.*/, ''), () => details(i)));
-  } else {
-    if (g) out.push(tile('plan', 'Plan de la gare', `${g.label}${g.quay ? `, quai ${g.quay}` : ''}`, () => gareView(g)));
-    if (train && i.live && !/^(es|ti)$/.test(i.live.type) && startOf(i) - now < 6 * 3600e3) out.push(tile('board', 'Départs', i.from.replace(/ \(.*/, ''), () => board(i)));
-  }
-  if (!aboardOf(i)) out.push(tile('find', 'Aller quelque part', 'Métros, bus et trains d’ici', () => { search.to = null; search.list = null; search.error = ''; go('go'); }));
-  if (!me.viewer && tid === 'main') out.push(tile('money', 'Noter une dépense', null, () => costForm()));
-  return h('div', { class: 'tiles' }, out);
+  const on = aboardOf(i), g = garesOf(i)[0], soon = i.type === 'train' && startOf(i) - Date.now() < 6 * 3600e3;
+  return h('div', { class: 'tools' },
+    on && tool('speed', 'Vitesse', () => cockpit(i), 'kmh'),
+    on && rideOf(i) && tool('train', 'Trains', () => cockpit(i, 'trains')),
+    on && tool('route', 'Arrêts', () => details(i)),
+    !on && g && tool('plan', 'Plan', () => gareView(g)),
+    !on && soon && i.live && !/^(es|ti)$/.test(i.live.type) && tool('board', 'Départs', () => board(i)),
+    !on && tool('find', 'Trajet', () => { search.to = null; search.list = null; search.error = ''; go('go'); }),
+    shared() && tool('money', 'Dépense', () => costForm()));
 }
 function viewEnd() {
   const list = items().map((i) => carbon(i, me.tracks?.[i.id])).filter(Boolean), sum = (k) => Math.round(list.reduce((n, c) => n + (c[k] || 0), 0));
   return h('article', { class: 'hero card', onclick: carbonSheet }, h('p', { class: 'tag' }, 'Terminus'), h('p', { class: 'count' }, h('b', {}, `${chf(sum('km')).slice(0, -3)} km`), h('span', {}, `en ${list.length} trains`)), h('p', { class: 'say' }, `${sum('train')} kg de CO₂${sum('plane') > sum('train') ? `, contre ${sum('plane')} kg en avion` : ''}.`));
 }
-function viewNow() {
-  if (!me.trip?.items.length) return viewDay();
-  const next = items().filter((i) => i.start && i !== top && +new Date(i.start) > Date.now() && (!top?.start || new Date(i.start) >= new Date(top.start))).slice(0, 3), t = today(), name = (d) => (d === t ? 'Ensuite' : d === plus(t, 1) ? 'Demain' : new Intl.DateTimeFormat('fr-CH', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${d}T12:00Z`)));
-  return h('section', { class: 'panel' },
-    quotaBar(), weatherBar(t, true), passRow(top?.day || t),
-    pushState() === 'ask' && h('button', { class: 'ask', onclick: enablePush }, icon('bell'), h('span', {}, 'Être prévenu des départs et des retards'), icon('next')),
-    h('div', { class: 'rows' }, h('div', { class: 'current' }, top ? hero(top) : viewEnd())),
-    top && tools(top),
-    [...new Set(next.map((i) => i.day))].map((d) => h('section', { class: 'then' }, h('h3', {}, name(d)), h('ul', { class: 'rows' }, next.filter((i) => i.day === d).map((i) => row(i, d))))));
-}
-
 function viewDay() {
   if (!me.trip?.items.length) return h('section', { class: 'panel' }, h('p', { class: 'empty' }, tid === 'main' ? 'Aucun voyage.' : 'Rien pour l’instant.'),
     !me.viewer && h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => go('go') }, icon('find'), 'Chercher un trajet'), h('button', { class: 'line', onclick: stepForm }, 'Ajouter une étape')),
     !me.viewer && tid === 'main' && h('div', { class: 'acts' }, h('button', { class: 'line', onclick: pickZip }, 'Importer un zip')));
-  const list = onDay(day);
+  // Aujourd'hui : l'étape du moment en grand, puis la suite. Les autres jours : leur programme.
+  const t = today(), now_ = day === t && top, all = onDay(day).filter((i) => i !== now_), past = day === t ? all.filter((i) => endOf(i) < Date.now()) : [], list = all.filter((i) => !past.includes(i));
+  const morrow = now_ && !list.length && days().includes(plus(t, 1)) ? onDay(plus(t, 1)).filter((i) => i.day > t && i !== now_).slice(0, 2) : [], over = !nextItem() && !now_ && day === days().at(-1) && day <= t;
   return h('section', { class: 'panel' },
-    quotaBar(), weatherBar(day), passRow(day),
-    pushState() === 'ask' && h('button', { class: 'ask', onclick: enablePush }, icon('bell'), h('span', {}, 'Être prévenu des départs et des retards'), icon('next')),
-    list.length ? h('ul', { class: 'rows' }, list.map((i) => row(i, day))) : h('p', { class: 'empty' }, 'Rien de prévu.'),
+    quotaBar(), weatherBar(day, day === t), passRow(day),
+    !over && pushState() === 'ask' && h('button', { class: 'ask', onclick: enablePush }, icon('bell'), h('span', {}, 'Être prévenu des départs et des retards'), icon('next')),
+    over && h('div', { class: 'current' }, viewEnd()),
+    now_ && [h('div', { class: 'current' }, hero(now_)), tools(now_)],
+    list.length ? h('ul', { class: 'rows' }, list.map((i) => row(i, day))) : !now_ && !past.length && h('p', { class: 'empty' }, 'Rien de prévu.'),
+    morrow.length > 0 && h('section', { class: 'then' }, h('h3', {}, 'Demain'), h('ul', { class: 'rows' }, morrow.map((i) => row(i, i.day)))),
+    past.length > 0 && h('details', { class: 'earlier' }, h('summary', {}, 'Plus tôt', h('small', {}, past.length)), h('ul', { class: 'rows' }, past.map((i) => row(i, day)))),
     !me.viewer && h('button', { class: 'ask add', onclick: () => sheet('Ajouter', h('div', { class: 'menu' },
       act('train', 'Un trajet', { onclick: () => { back(); search.when = day === today() ? '' : `${day}T08:00`; search.list = null; search.to = null; search.error = ''; go('go'); } }),
       act('plan', 'Une étape', { onclick: stepForm }), act('ticket', 'Un billet', { onclick: () => ticketForm() }))) }, icon('plus'), h('span', {}, 'Ajouter')));
@@ -1170,24 +1143,27 @@ function costSheet() {
       line('Payé', (w) => sum(real.filter((c) => c.payer === w))), line('Sa part', (w) => shares(list, w).mine), sent && line('Versé', (w) => sum(list.filter((c) => isTransfer(c) && c.payer === w))))),
     fx?.at && h('p', { class: 'note' }, `1 £ = ${fx.GBP.toFixed(4)} CHF · 1 € = ${fx.EUR.toFixed(4)} CHF`));
 }
+// ---- portefeuille : billets et dépenses au même endroit
+const shared = () => tid === 'main' && !me.viewer && PAIR.length > 1;
+const pocketSeg = () => shared() && h('div', { class: 'seg' }, [['docs', 'Billets'], ['costs', 'Dépenses']].map(([k, label]) => h('label', {}, h('input', { type: 'radio', name: 'poche', checked: k === tab, onchange: () => go(k) }), h('span', {}, label))));
 function viewCosts() {
   const list = costs(), s = balance(), o = other(me.who), { total, mine } = shares(list, me.who), even = Math.abs(s) < 0.05;
   const word = { 'plus-tard': 'À venir', avant: 'Avant le départ', [today()]: 'Aujourd’hui', [plus(today(), -1)]: 'Hier' };
   const name = (k) => word[k] || new Intl.DateTimeFormat('fr-CH', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${k}T12:00Z`));
   const who = (c) => (isTransfer(c) ? `${NAMES[c.payer]} → ${NAMES[c.split]}` : `Payé par ${NAMES[c.payer]}${c.split === 'both' ? '' : c.split === c.payer ? ' · perso' : ` pour ${NAMES[c.split]}`}`);
-  return [h('section', { class: 'hero' },
+  return h('section', { class: 'panel' }, pocketSeg(), h('div', { class: 'hero card solde' },
     h('p', { class: 'count' }, h('span', {}, even ? (list.length ? 'Comptes à jour' : 'Solde') : s > 0 ? `${NAMES[o]} te doit` : `Tu dois à ${NAMES[o]}`), h('b', { class: 'sum' }, chf(even ? 0 : Math.abs(s)), h('small', {}, 'CHF'))),
     total > 0 && h('button', { class: 'seat', onclick: costSheet }, h('span', {}, h('small', {}, 'Total du voyage'), chf(total)), h('span', {}, h('small', {}, 'Ta part'), chf(mine)), icon('next')),
     h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => costForm() }, icon('plus'), 'Ajouter'), !even && h('button', { class: 'line', onclick: () => transferForm({ amount: Math.abs(s), payer: s > 0 ? o : me.who, split: s > 0 ? me.who : o }) }, 'Régler'))),
-  h('section', { class: 'panel' }, list.length ? costGroups(list, today(), days()[0]).map((g) => h('section', { class: 'cday-list' },
+  list.length ? costGroups(list, today(), days()[0]).map((g) => h('section', { class: 'cday-list' },
     h('h3', {}, h('span', {}, name(g.key)), g.list.length > 1 && g.sum > 0 && h('span', {}, chf(g.sum))),
     h('ul', { class: 'rows costs' }, g.list.map((c) => h('li', {}, h('button', { class: 'row', onclick: () => costForm(c) }, catBadge(catOf(c)),
       h('span', { class: 'txt' }, h('b', {}, isTransfer(c) ? 'Versement' : c.title), h('small', {}, [who(c), g.key.length !== 10 && `${c.day.slice(8)}.${c.day.slice(5, 7)}`, c.wait && 'à envoyer'].filter(Boolean).join(' · '))),
-      h('span', { class: 'money' }, h('b', {}, chf(c.chf)), c.currency !== 'CHF' && h('small', {}, money(c.amount, c.currency))))))))) : h('p', { class: 'empty' }, 'Aucune dépense.'))];
+      h('span', { class: 'money' }, h('b', {}, chf(c.chf)), c.currency !== 'CHF' && h('small', {}, money(c.amount, c.currency))))))))) : h('p', { class: 'empty' }, 'Aucune dépense.'));
 }
 
 // ---- accueil : ses voyages, et ceux que l'on partage avec lui
-async function openTrip(id, t = 'now') {
+async function openTrip(id, t = 'day') {
   if (id !== tid) {
     tid = id; store('tp-voyage', id); day = null; focus = null;
     const saved = await caches?.match(`/api/${withTrip('me')}`).catch(() => null);
@@ -1325,7 +1301,7 @@ function resForm(i, role = 'seat', leg = null, pre = {}) {
 // ---- départs autour de moi
 let around = null;
 async function loadAround() {
-  if (!pos || !navigator.onLine || (around && Date.now() - around.at < 30000 && vector(around.p, pos).km < 0.15)) return;
+  if (!pos || !navigator.onLine || (around && Date.now() - around.at < MIN && vector(around.p, pos).km < 0.15)) return;
   const p = [...pos]; around = { ...(around || { list: null }), at: Date.now(), p };
   try { around.list = await api(`near?at=${p.map((x) => x.toFixed(5)).join()}`); } catch { around.list ||= []; }
   if (tab === 'go' && !home && !search.list && !stack.length) render();
@@ -1341,7 +1317,7 @@ function nearbyView() {
 function viewDocs() {
   const order = items(), at = (d) => { const n = order.findIndex((i) => i.id === d.item); return n < 0 ? 999 : n; };
   const list = [...me.docs].sort((a, b) => at(a) - at(b));
-  return h('section', { class: 'panel' },
+  return h('section', { class: 'panel' }, pocketSeg(),
     list.length ? h('ul', { class: 'rows' }, list.map((d) => {
       const i = order.find((x) => x.id === d.item), date = i && `${i.day.slice(8)}.${i.day.slice(5, 7)}`;
       return h('li', { class: i && endOf(i) < Date.now() ? 'done' : null },
@@ -1585,33 +1561,33 @@ function render() {
   const list = days();
   if (!list.includes(day)) day = list.length ? current() : null;
   const plain = /^(docs|go|costs)$/.test(tab);
-  $('#days').hidden = !list.length || plain || tab === 'now'; $('#cal').hidden = home || !list.length || !/^(day|map)$/.test(tab);
+  $('#days').hidden = !list.length || plain ; $('#cal').hidden = home || !list.length || plain;
   $('#home').replaceChildren(icon(tab === 'go' ? 'prev' : 'home')); $('#home').setAttribute('aria-label', tab === 'go' ? 'Retour' : 'Mes voyages');
   const long = (d) => new Intl.DateTimeFormat('fr-CH', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${d}T12:00Z`));
-  $('#hello').replaceChildren(plain ? { docs: 'Billets', go: 'Trajets', costs: 'Dépenses' }[tab] : tab === 'now' ? long(today()) : day ? long(day) : me.title || 'Voyage');
+  $('#hello').replaceChildren(plain ? (tab === 'go' ? 'Trajets' : 'Portefeuille') : day ? long(day) : me.title || 'Voyage');
   const next = nextItem(), today_ = day ? onDay(day) : [];
   // L'étape du moment : la prochaine si elle est pour aujourd'hui ou dans moins de 8 h, sinon l'hôtel de ce soir.
   const t_ = today(), bed = onDay(t_).find((i) => i.type === 'hotel');
   top = next && (next.day === t_ || startOf(next) - Date.now() < 8 * 3600e3 || !bed) ? next : bed || null;
-  const color = tab === 'costs' ? '#1E5B45' : tab === 'go' ? '#0A5FCC' : tone(tab === 'docs' ? next : tab === 'now' ? top : today_.includes(top) ? top : today_.find((i) => i.type === 'train') || today_[0]);
+  const color = tab === 'costs' ? '#1E5B45' : tab === 'go' ? '#0A5FCC' : tone(tab === 'docs' ? next : day === t_ && top ? top : today_.includes(top) ? top : today_.find((i) => i.type === 'train') || today_[0]);
   document.documentElement.style.setProperty('--c', color);
   $('meta[name=theme-color]').content = color;
   $('#days').replaceChildren(...list.map((d) => h('button', { class: [d === day && 'on', d === today() && 'today', d < today() && 'past'].filter(Boolean).join(' '), 'aria-pressed': String(d === day), 'aria-label': long(d), onclick: () => { day = d; render(); } },
     new Intl.DateTimeFormat('fr-CH', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${d}T12:00Z`)).replace('.', ''), h('b', {}, String(Number(d.slice(8)))))));
-  for (const b of document.querySelectorAll('nav button')) { const on = b.dataset.tab === (tab === 'go' ? 'map' : tab); b.classList.toggle('on', on); b.toggleAttribute('aria-current', on); }
-  const onMap = tab === 'map', where = `${tab}${tab === 'now' ? '' : day}`, moved = where !== drawn;
+  for (const b of document.querySelectorAll('nav button')) { const on = b.dataset.tab === ({ go: 'map', costs: 'docs' }[tab] || tab); b.classList.toggle('on', on); b.toggleAttribute('aria-current', on); }
+  const onMap = tab === 'map', where = `${tab}${day}`, moved = where !== drawn;
   drawn = where;
   $('#mapview').hidden = !onMap; main.hidden = onMap;
   if (onMap) return viewMap(moved || !!focus);
-  main.replaceChildren(...[{ docs: viewDocs, go: viewGo, costs: viewCosts, day: viewDay, now: viewNow }[tab]()].flat(3).filter(Boolean));
-  // La chronologie s'ouvre sur l'étape en cours ; ce qui est passé reste au-dessus.
-  const key = top?.id, cur = tab === 'day' && $('.here');
-  if (moved || (tab === 'now' && key !== shown)) { scrollTo(0, 0); if (cur?.previousElementSibling) scrollTo(0, cur.getBoundingClientRect().top + scrollY - $('header').offsetHeight - 14); }
+  main.replaceChildren(...[{ docs: viewDocs, go: viewGo, costs: viewCosts, day: viewDay }[tab]()].flat(3).filter(Boolean));
+  // Nouvelle étape en cours : retour en haut.
+  const key = top?.id;
+  if (moved || (tab === 'day' && day === t_ && key !== shown)) scrollTo(0, 0);
   shown = key;
 }
 // « came » : l'écran d'où l'on a ouvert la recherche, pour y revenir.
-let came = 'map';
-const go = (t) => { if (t === 'go' && tab !== 'go') came = home ? 'now' : tab; tab = t; home = false; render(); };
+let came = 'map', pocket = 'docs';
+const go = (t) => { if (t === 'go' && tab !== 'go') came = home ? 'day' : tab; if (/^(docs|costs)$/.test(t)) pocket = t; tab = t; home = false; render(); };
 $('#mapfind').prepend(icon('find')); $('#mapfind').onclick = () => go('go');
 $('#home').onclick = () => { if (tab === 'go' && !home) return go(came); home = true; render(); scrollTo(0, 0); };
 $('#menu').append(icon('more')); $('#cal').append(icon('day')); $('#cal').onclick = () => me?.trip && calendar(); $('#mapme').append(icon('me')); $('#mapfit').append(icon('route'));
@@ -1619,15 +1595,15 @@ $('#menu').append(icon('more')); $('#cal').append(icon('day')); $('#cal').onclic
 let from = null;
 main.addEventListener('touchstart', (e) => { from = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
 main.addEventListener('touchend', (e) => {
-  if (!from || tab !== 'now') return;
+  if (!from || tab !== 'day') return;
   const dx = e.changedTouches[0].clientX - from[0], dy = e.changedTouches[0].clientY - from[1], list = days();
   if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return;
   const to = list[list.indexOf(day) - Math.sign(dx)];
   if (to) { day = to; render(); }
 }, { passive: true });
 setInterval(() => { const el = $('#tick'); if (el && top && !document.hidden) el.textContent = (gateView(top)?.count || countdown(top))[0]; }, 5000);
-for (const b of document.querySelectorAll('nav button')) b.prepend(icon({ now: 'now', day: 'today', map: 'map', docs: 'ticket', costs: 'money' }[b.dataset.tab]));
-for (const b of document.querySelectorAll('nav button')) b.onclick = () => { if (b.dataset.tab === 'day' && tab === 'day') day = current(); go(b.dataset.tab); };
+for (const b of document.querySelectorAll('nav button')) b.prepend(icon({ day: 'today', map: 'map', docs: 'wallet' }[b.dataset.tab]));
+for (const b of document.querySelectorAll('nav button')) b.onclick = () => { if (b.dataset.tab === 'day' && tab === 'day') day = current(); go(b.dataset.tab === 'docs' && shared() ? pocket : b.dataset.tab); };
 
 // ---- données
 async function syncFiles() {
@@ -1668,8 +1644,9 @@ function use(data) {
   me = data; NAMES = me.names; PAIR = me.pair;
   document.body.dataset.who = me.who;
   // En visite : pas de billets ni de dépenses.
-  for (const b of document.querySelectorAll('nav button')) b.hidden = (!!me.viewer && /docs|costs/.test(b.dataset.tab)) || ((tid !== 'main' || PAIR.length < 2) && b.dataset.tab === 'costs');
-  if ($(`nav button[data-tab=${tab}]`)?.hidden) tab = 'now';
+  for (const b of document.querySelectorAll('nav button')) b.hidden = !!me.viewer && b.dataset.tab === 'docs';
+  if (tab === 'costs' && !shared()) tab = pocket = 'docs';
+  if (me.viewer && /docs|costs/.test(tab)) tab = 'day';
   render();
 }
 async function load() {
@@ -1715,7 +1692,7 @@ async function refreshLive() {
     try { live[i.id] = { ...(await api(`live/${i.id}`)), at: now }; } catch {}
   }
   if (top && startOf(top) - now < 180 * MIN) await loadRame(top);
-  if (/^(now|day)$/.test(tab) && !stack.length) render();
+  if (tab === 'day' && !stack.length) render();
 }
 
 (async () => {
@@ -1738,9 +1715,9 @@ async function refreshLive() {
   refreshLive();
   setInterval(refreshLive, MIN);
   setInterval(freshWay, MIN);
-  const opened = (v) => { if (stack.length) return; go('now'); if (v === 'window' && aboardOf(top)) cockpit(top, 'window'); };
-  navigator.serviceWorker?.addEventListener('message', (e) => e.data?.open && opened(e.data.view));
-  if (location.hash.startsWith('#n')) { const v = location.hash.slice(3); history.replaceState(null, '', '/'); opened(v); }
+  const opened = () => { if (stack.length) return; day = current(); go('day'); };
+  navigator.serviceWorker?.addEventListener('message', (e) => e.data?.open && opened());
+  if (location.hash.startsWith('#n')) { history.replaceState(null, '', '/'); opened(); }
   let seen = today();
   addEventListener('online', () => load().catch(() => {}));
   document.addEventListener('visibilitychange', () => {

@@ -122,14 +122,16 @@ const drive = (x, live) => {
   for (let m = -180; m < x.dur + 120; m++) { const now = t0 + m * MIN + x.jitter * 1000, d = live(m), r = plan(it, null, d, st, now); st = r.state; for (const o of r.out) if (!sent.has(o.key)) { sent.set(o.key, m); log.push({ m, d, ...o }); } }
   return log;
 };
-test('notifications : « départ dans 15 min » part une seule fois, au bon moment, quel que soit le retard fixe', () => check(fc.property(legs, fc.integer({ min: 0, max: 90 }), (x, late) => {
-  const n = drive(x, () => ({ depDelay: late, arrDelay: late, platform: '4' })).filter((o) => o.key === 't:15'); assert.equal(n.length, 1); close(n[0].m, late - 15, 1); assert.match(n[0].title, /^Départ dans 1[45] min$/);
+test('notifications : un seul rappel de départ, au bon moment, et quatre messages au plus par train si rien ne bouge', () => check(fc.property(legs, fc.integer({ min: 0, max: 90 }), (x, late) => {
+  const l = drive(x, () => ({ depDelay: late, arrDelay: late, platform: '4' })), k = x.night || x.type === 'es' ? 't:board' : 't:15', n = l.filter((o) => /:(15|board)$/.test(o.key));
+  assert.equal(n.length, 1); assert.equal(n[0].key, k); if (k === 't:15') { close(n[0].m, late - 15, 1); assert.match(n[0].title, /^Départ dans 1[45] min$/); }
+  assert.ok(l.length <= 4, l.map((o) => o.key).join());
 }), 400));
-test('notifications : sans aucune donnée en direct, départ et arrivée sont quand même annoncés à l’horaire prévu', () => check(fc.property(legs, fc.constantFrom({ unknown: true }, { error: true }, { nokey: true }, null), (x, d) => { const l = drive(x, () => d); assert.equal(l.filter((o) => o.key === 't:15').length, 1); const a = l.filter((o) => o.key === 't:arr'); assert.equal(a.length, 1); close(a[0].m, x.dur - 10, 1); assert.ok(!l.some((o) => /retard|quai|annule/.test(o.key))); }), 400));
+test('notifications : sans aucune donnée en direct, le départ est quand même annoncé à l’horaire prévu, et l’arrivée pour qui dort à bord', () => check(fc.property(legs, fc.constantFrom({ unknown: true }, { error: true }, { nokey: true }, null), (x, d) => { const l = drive(x, () => d); assert.equal(l.filter((o) => /:(15|board)$/.test(o.key)).length, 1); const a = l.filter((o) => o.key === 't:arr'); assert.equal(a.length, x.night ? 1 : 0); if (x.night) close(a[0].m, x.dur - 10, 1); assert.ok(!l.some((o) => /retard|quai|annule/.test(o.key))); }), 400));
 test('notifications : données instables, jamais de minute négative, ni de rafale', () => check(fc.property(legs, (x) => {
   const l = drive(x, (m) => (Math.abs(m) % 23 < x.hole % 7 ? { error: true } : { depDelay: x.late[Math.abs(Math.floor(m / 17)) % x.late.length], arrDelay: x.late[Math.abs(Math.floor(m / 31)) % x.late.length], platform: x.quay[Math.abs(Math.floor(m / 40)) % x.quay.length] }));
   for (const o of l) { assert.ok(!/-\d|NaN|undefined|null/.test(o.title + o.body), o.title + o.body); }
-  assert.ok(l.length <= 60, `${l.length} messages`);
+  assert.ok(l.length <= 45, `${l.length} messages`);
 }), 400));
 test('notifications : un train supprimé est annoncé une fois, puis silence', () => check(fc.property(legs, fc.integer({ min: -170, max: -16 }), (x, when) => { const l = drive(x, (m) => (m >= when ? { cancelled: true } : { depDelay: 0 })); const n = l.findIndex((o) => o.key === 't:annule'); assert.ok(n >= 0 && n === l.length - 1); close(l[n].m, when, 1); }), 400));
 test('correspondance : silence tant qu’on n’est pas arrivé, puis les bons rappels ; alerte si le retard la menace', () => check(fc.property(fc.integer({ min: 20, max: 200 }), fc.integer({ min: 5, max: 89 }), fc.integer({ min: 0, max: 100 }), (dur, gap, late) => {
@@ -241,16 +243,6 @@ test('grande vitesse : passages sur la ligne, heures croissantes, arrêts inchan
     for (const f of calc.fastRuns(r, track.fast)) { assert.ok(f.from < f.to && f.from >= r.stops[0].at && f.to <= r.stops.at(-1).at); const kmh = (f.b - f.a) / ((f.to - f.from) / 3600e3); assert.ok(kmh > 150 && kmh < f.v, String(kmh)); }
   }));
 });
-test('grande vitesse : une seule notification par passage, à l’heure du retard', async () => {
-  const { eurostar, fastOf } = await import('../src/highspeed.js');
-  const go = { id: 'x', type: 'train', title: 'Eurostar', from: 'Paris', to: 'Londres', start: '2026-12-08T14:42+01:00', stop: '2026-12-08T15:57+00:00', path: [[48.8809, 2.3554], [51.5314, -0.1261]] }, track = eurostar(go); track.fast = fastOf(go, track);
-  for (const late of [0, 25]) {
-    const sent = new Map(); let state = null;
-    for (let now = Date.parse(go.start) - 30 * MIN; now < Date.parse(go.stop) + 60 * MIN; now += MIN) { const r = plan(go, null, { depDelay: late, arrDelay: late }, state, now, { track }); state = r.state; for (const m of r.out) if (!sent.has(m.key)) sent.set(m.key, now); }
-    const fast = [...sent].filter(([k]) => k.includes(':vite')), runs = calc.fastRuns(calc.timeline(go, track, late, late), track.fast);
-    assert.equal(fast.length, 2); fast.forEach(([, at], n) => assert.ok(at >= runs[n].from && at - runs[n].from <= MIN));
-  }
-});
 test('heure locale au passage d’une frontière horaire', () => {
   const i = { start: '2026-12-08T14:42+01:00', stop: '2026-12-08T16:00+00:00' }, line = [[48.88, 2.35], [51.53, -0.12]], t = Date.parse('2026-12-08T15:27:20Z');
   assert.equal(calc.timeThere(i, line, line[0], t), '16:27'); assert.equal(calc.timeThere(i, line, [51.09, 1.05], t), '15:27');
@@ -307,7 +299,7 @@ test('Eurostar : heures du billet, départ conseillé, rappels', () => {
   const s = (x, here) => calc.leaveState(e, w, at(x), here);
   assert.deepEqual([s('12:00'), s('12:59'), s('13:20', true), s('14:12'), s('14:42'), calc.leaveState(e, null, at('12:00'))], ['wait', 'go', 'here', 'closed', null, 'plain']);
   const n = (x, way = w) => leaveNotes(e, way, at(x)).map((m) => m.key);
-  assert.deepEqual([n('12:30'), n('12:40'), n('12:58'), n('12:59'), n('13:45'), n('12:59', { ...w, k: 'autre' }), n('12:59', null)], [[], ['e:pars20'], [], ['e:pars'], [], [], []]);
+  assert.deepEqual([n('12:30'), n('12:40'), n('12:58'), n('12:59'), n('13:45'), n('12:40', { ...w, k: 'autre' }), n('12:40', null)], [[], ['e:pars20'], [], [], [], [], []]);
 });
 test('Gares : le bon plan, le bon quai', () => {
   const id = (n, p) => gareOf(n, p)?.id;
@@ -375,37 +367,9 @@ test('Vraies positions : elles remplacent le calcul si elles sont récentes et s
   assert.ok(!at({ p: q, t: now - 300000, kmh: 120 }).gps); assert.ok(!at({ p: [q[0] + 0.5, q[1] - 0.5], t: now, kmh: 120 }).gps);
 });
 
-// ================================================= par la fenêtre, bienvenue, nouvel an
-import { sight, choose, sunny } from '../src/vues.js';
-import { welcome, aboard, newYear } from '../src/notify.js';
-// Ligne d'essai : 100 km droit vers le nord, parcourus en une heure.
-const north = { line: Array.from({ length: 21 }, (_, n) => [50 + (n * 100) / 20 / 111.195, 6]) };
-const ride_ = (start, stop) => ({ id: 'x', type: 'train', start, stop, from: 'Aville', to: 'Beville', path: [north.line[0], north.line.at(-1)] });
-test('Fenêtre : en allant vers le nord, l’est est à droite et l’ouest à gauche ; au retour, l’inverse', () => check(fc.property(fc.double({ min: 50.1, max: 50.8, noNaN: true }), fc.double({ min: 0.003, max: 0.02, noNaN: true }), fc.boolean(), (lat, d, east) => {
-  const e = { lat, lon: 6 + (east ? d : -d), tags: { historic: 'castle', name: 'Château', wikipedia: 'fr:X' } }, back = [...north.line].reverse();
-  assert.equal(sight(e, north.line, calc.kms(north.line)).side, east ? 'droite' : 'gauche'); assert.equal(sight(e, back, calc.kms(back)).side, east ? 'gauche' : 'droite');
-}), 500));
-test('Fenêtre : la sélection est triée, espacée, sans doublon, 36 repères au plus', () => check(fc.property(fc.array(fc.record({ km: fc.double({ min: 0, max: 900, noNaN: true }), score: fc.double({ min: 0, max: 12, noNaN: true }), name: fc.integer({ min: 0, max: 200 }).map((n) => `Lieu ${n}`) }), { maxLength: 200 }), (all) => {
-  const out = choose(all, 900); assert.ok(out.length <= 36 && new Set(out.map((x) => x.name)).size === out.length);
-  for (let n = 1; n < out.length; n++) assert.ok(out[n].km - out[n - 1].km >= 20 - 1e-9);
-  if (all.length) assert.ok(out.some((x) => x.score === Math.max(...all.map((y) => y.score))));
-}), 500));
-test('Soleil : jour à midi, nuit à minuit, lever à Londres le 1er janvier vers 08:06', () => {
-  assert.ok(calc.sunAlt(Date.parse('2027-06-21T12:00Z'), [51.5, 0]) > 60 && calc.sunAlt(Date.parse('2027-01-01T00:00Z'), [51.5, 0]) < -50);
-  assert.ok(Math.abs(calc.sunAlt(Date.parse('2027-01-01T08:06Z'), [51.5, -0.13]) + 0.83) < 0.4);
-});
-test('Fenêtre : aucun tronçon cherché pour un trajet de nuit, tous pour un trajet de midi', () => {
-  assert.equal(sunny(ride_('2027-01-10T01:00+01:00', '2027-01-10T02:00+01:00'), north).length, 0); assert.equal(sunny(ride_('2027-01-10T12:00+01:00', '2027-01-10T13:00+01:00'), north).length, 3);
-});
-test('À bord : deux repères au plus, chacun annoncé juste avant, et rien de nuit', () => check(fc.property(fc.array(fc.record({ km: fc.double({ min: 0, max: 99, noNaN: true }), score: fc.double({ min: 0, max: 12, noNaN: true }), side: fc.constantFrom('gauche', 'droite', null), name: fc.string() }), { maxLength: 30 }), fc.boolean(), (list, night) => {
-  const h = night ? '02' : '12', i = ride_(`2027-01-10T${h}:00+01:00`, `2027-01-10T${h === '02' ? '03' : '13'}:00+01:00`), seen = new Set();
-  for (let t = +new Date(i.start) - 5 * MIN; t < +new Date(i.stop) + 5 * MIN; t += MIN) for (const m of aboard(i, null, north, list, t)) seen.add(m.key);
-  assert.ok(seen.size <= (night ? 0 : 2));
-}), 300));
-test('Le jour se lève : annoncé une seule fois, seulement après une nuit à bord', () => {
-  const at = (i) => { const seen = []; for (let t = +new Date(i.start); t < +new Date(i.stop); t += MIN) for (const m of aboard(i, null, north, [], t)) seen.push(m.key); return new Set(seen).size; };
-  assert.equal(at(ride_('2027-01-09T22:00+01:00', '2027-01-10T11:00+01:00')), 1); assert.equal(at(ride_('2027-01-10T10:00+01:00', '2027-01-10T18:00+01:00')), 0); assert.equal(at(ride_('2027-01-10T07:40+01:00', '2027-01-10T11:00+01:00')), 0);
-});
+// ================================================= bienvenue
+import { welcome } from '../src/notify.js';
+const ride_ = (start, stop) => ({ id: 'x', type: 'train', start, stop, from: 'Aville', to: 'Beville', path: [[50, 6], [51, 6]] });
 test('Bienvenue : à l’arrivée réelle, jamais entre deux trains proches, avec l’heure et la monnaie si elles changent', () => {
   const i = { ...ride_('2027-03-01T14:00+01:00', '2027-03-01T15:30+00:00'), to: 'London St Pancras' }, end = Date.parse(i.stop), w = (now, next, live, x) => welcome(i, next, live, now, x);
   assert.equal(w(end + MIN, null, null), null);
@@ -415,7 +379,7 @@ test('Bienvenue : à l’arrivée réelle, jamais entre deux trains proches, ave
   assert.equal(w(end + 3 * MIN, { type: 'train', title: 'B', start: '2027-03-01T16:00+00:00' }, null), null); assert.equal(w(end + 3 * MIN, null, { cancelled: true }), null);
   assert.equal(welcome(i, null, null, end + 3 * MIN, { trains: [{ item: 0, km: 1000, train: 5, plane: 100 }, { item: i, km: 612, train: 4, plane: 90 }] }).body, '1’612 km et 2 trains. 9 kg de CO₂, contre 190 kg en avion.');
 });
-test('Bonne année : à minuit de l’endroit, seulement pendant un voyage', () => {
-  const trip = [{ start: '2027-12-30T10:00+01:00', stop: '2027-12-30T12:00+00:00' }, { start: '2028-01-02T10:00+00:00' }], t = Date.parse('2028-01-01T00:02Z');
-  assert.ok(newYear(trip, t).body.includes('déjà une heure')); assert.equal(newYear(trip, t - 3600e3), null); assert.equal(newYear(trip, t + 10 * MIN), null); assert.equal(newYear(trip.slice(0, 1), t), null); assert.equal(newYear([], t), null);
+test('retards : annoncés dès 5 min, puis seulement s’ils bougent de 10 min', () => {
+  const x = { type: 'ch', night: false, dur: 60, jitter: 0 }, say = (f) => drive(x, (m) => ({ depDelay: f(m), arrDelay: f(m) })).filter((o) => o.key.includes(':retard')).length;
+  assert.equal(say(() => 4), 0); assert.equal(say((m) => (m < -100 ? 0 : m < -90 ? 6 : m < -80 ? 9 : 12)), 1); assert.equal(say((m) => (m < -100 ? 6 : 20)), 2); assert.equal(say((m) => (m < -100 ? 12 : 0)), 2);
 });
