@@ -603,6 +603,8 @@ function others(i) {
   return { m, list: onLine(m.line, m.cum, m.km, m.kmh, d, Date.now(), (t) => (mine && digits(t.name) === mine) || Math.abs(Date.parse(t.start) - startOf(i)) < 1000 || (hs && t.kind !== 'tgv')) };
 }
 const trainDots = (i, sel) => { const o = others(i), d = near_?.data; if (!d || Date.now() - d.at > 5 * MIN) return []; const on = new Map((o?.list || []).map((t) => [t.start + t.name, t.same ? 'same' : 'face'])), mine = i && digits(split(i)[1] || i.title); return d.trains.filter((t) => !(mine && digits(t.name) === mine)).map((t) => [...shotAt(t, d.at, d.step, Date.now()), t.name, sel && t.id === sel ? 'sel' : on.get(t.start + t.name) || 'other', t.id]); };
+// Les cartes spécialisées montrent tout le réseau d'un pays.
+const atlas = (p) => { const x = inUK(p) ? ['Traksy', 'https://traksy.uk/live'] : p[0] > 42.3 && p[0] < 51.1 && p[1] > -5 && p[1] < 8.2 && !(p[1] > 5.95 && p[0] > 45.9 && p[0] < 47.4) ? ['Carto Tchoo', 'https://carto.tchoo.net/'] : null; return x && h('a', { href: x[1], target: '_blank', rel: 'noopener noreferrer' }, `Tout le réseau sur ${x[0]}`); };
 function trainsView(i, host) {
   const map_ = h('div', { class: 'tmap' }), head = h('p', { class: 'tmeet', role: 'status' }), list = h('ol', { class: 'tline' });
   host.replaceChildren(map_, head, list);
@@ -629,7 +631,7 @@ function trainsView(i, host) {
     const st = info?.stops, now = Date.now(), at = st ? st.findLastIndex((x) => new Date(x.at) <= now) : -1, late_ = st ? (st[Math.min(st.length - 1, at + 1)].late) : t.late;
     return [h('li', { class: 'tback' }, h('button', { onclick: leave_ }, icon('next'), 'Tous les trains')),
       h('li', { class: 'tcard' }, h('h3', {}, t.name), h('p', {}, st ? `${st[0].name} → ${st.at(-1).name}` : `vers ${t.to}`), h('small', {}, [info?.op && !t.name.startsWith(info.op) && info.op, t.kmh > 0 && `${t.kmh} km/h de moyenne ici`].filter(Boolean).join(' · ')),
-        h('p', { class: 'tnow' }, late_ > 0 ? h('em', {}, `${span(late_ * MIN)} de retard`) : info?.live || t.live ? 'À l’heure' : 'Pas de suivi en direct, horaire prévu', on_ && h('span', { class: 'tside' })),
+        h('p', { class: 'tnow' }, late_ > 0 ? h('em', {}, `${span(late_ * MIN)} de retard`) : info?.live || t.live ? 'À l’heure' : 'Pas de suivi en direct, horaire prévu', t.gps && ' · Position GPS', on_ && h('span', { class: 'tside' })),
         info?.error ? h('p', { class: 'said' }, info.error) : !st && h('p', { class: 'said' }, 'Chargement…'),
         st && h('ol', { class: 'tstops' }, st.map((x, n) => h('li', { class: n <= at ? 'gone' : n === at + 1 ? 'next' : null }, h('time', {}, x.time, x.late > 0 && h('em', {}, `+${x.late}`)), h('span', {}, x.off ? h('s', {}, x.name) : x.name), x.quay && h('small', {}, `quai ${x.quay}`)))),
         info?.notes?.map((n) => h('p', { class: 'tnote' }, n)))];
@@ -655,7 +657,7 @@ function trainsView(i, host) {
     const meet = o.list.filter((t) => t.meet != null).sort((a, b) => a.meet - b.meet).find((t) => t.meet > -150000), ahead = o.list.filter((t) => t.gap > 0).slice(-6), behind = o.list.filter((t) => t.gap <= 0 && (t.same || t.gap > -15)).slice(0, 4);
     head.textContent = meet && meet.meet < 15 * MIN ? passing(meet.meet) ? `Regarde ${look(o.m.p)} : ${meet.name} passe d’un moment à l’autre` : `${meet.name} en face dans ${span(meet.meet)} environ` : o.list.length ? 'Personne en face pour l’instant' : 'Aucun autre train repéré sur ta ligne';
     const k = [...ahead, null, ...behind].map((t) => (t ? t.start + t.name : '|')).join(), els = [ahead.map(row), behind.map(row)];
-    if (k !== order) { order = k; list.replaceChildren(...els[0], h('li', { class: 'mine' }, h('i', {}), h('span', {}, h('b', {}, split(i)[1] || split(i)[0]), h('small', {}, 'Toi'))), ...els[1], h('li', { class: 'note' }, 'Touche un train pour ses arrêts et son retard. Positions estimées d’après l’horaire : un croisement peut arriver 2 ou 3 min plus tôt ou plus tard, et ne dure que 2 ou 3 secondes à grande vitesse.')); }
+    if (k !== order) { order = k; list.replaceChildren(...els[0], h('li', { class: 'mine' }, h('i', {}), h('span', {}, h('b', {}, split(i)[1] || split(i)[0]), h('small', {}, 'Toi'))), ...els[1], h('li', { class: 'note' }, 'Touche un train pour ses arrêts et son retard. Positions estimées d’après l’horaire : un croisement peut arriver 2 ou 3 min plus tôt ou plus tard, et ne dure que 2 ou 3 secondes à grande vitesse.', ' ', atlas(o.m.p))); }
   };
   paint(); const timer = setInterval(() => !document.hidden && paint(), 1000);
   return () => { clearInterval(timer); carte.tapTrain(null); if (shown) carte.others([]); };
@@ -808,7 +810,6 @@ function details(i) {
       i.legs && i.legs.length > 1 && act('route', 'Correspondances', { onclick: () => sheet('Correspondances', legsView(i.legs)) }),
       known && act('board', `Départs à ${i.live.type === 'ch' ? i.live.from.split(' ')[0] : i.from}`, { onclick: () => board(i) }),
       known && !ride && act('route', 'Arrêts du train', { onclick: () => stops(i) }),
-      i.live?.type === 'uk' && act('map', 'Trains et signaux en direct', { href: 'https://traksy.uk/live', target: '_blank', rel: 'noopener noreferrer' }),
       h('details', { class: 'more' }, h('summary', {}, icon('more'), h('span', {}, 'Plus')), h('div', { class: 'menu' },
         i.book && act('ticket', i.book.url ? `Gérer sur ${i.book.name}` : `Réservation ${i.book.name}`, { onclick: () => booking(i) }),
         eco && h('button', { onclick: carbonSheet }, icon('leaf'), h('span', {}, 'CO₂'), h('small', {}, `${kg(eco.train)} kg${eco.plane ? `, avion ${kg(eco.plane)} kg` : ''}`)),

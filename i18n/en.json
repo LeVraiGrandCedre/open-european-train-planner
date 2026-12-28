@@ -591,5 +591,7 @@
  "Regarde {0} : {1} passe d’un moment à l’autre": "Look {0}: {1} passes any moment now",
  "Touche un train pour ses arrêts et son retard. Positions estimées d’après l’horaire : un croisement peut arriver 2 ou 3 min plus tôt ou plus tard, et ne dure que 2 ou 3 secondes à grande vitesse.": "Tap a train for its stops and delay. Positions are estimated from timetables: a train may pass 2 or 3 min earlier or later, and at high speed it only takes 2 or 3 seconds.",
  "Train inconnu": "Unknown train",
- "Détails indisponibles": "Details unavailable"
+ "Détails indisponibles": "Details unavailable",
+ " · Position GPS": " · GPS position",
+ "Tout le réseau sur {0}": "The whole network on {0}"
 }

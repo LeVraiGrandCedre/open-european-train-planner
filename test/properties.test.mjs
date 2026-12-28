@@ -366,3 +366,11 @@ test('Croisement : départ progressif, fenêtre, côté', () => {
   assert.deepEqual([80000, -100000, 100000, -160000, null].map(calc.passing), [true, true, false, false, false]);
   assert.deepEqual([[50, 3], [46.5, 6.6], [51.5, -0.1], [52.5, 13.4], [50.94, 6.96], [48.14, 11.56], [47.27, 11.4]].map(calc.oncomingSide), ['right', 'right', 'right', 'left', 'left', 'left', 'left']);
 });
+test('Vraies positions : elles remplacent le calcul si elles sont récentes et sur la voie', () => {
+  const now = Date.parse('2027-05-12T14:00:00Z'), iso = (m) => new Date(now + m * 60000).toISOString(), s = { departure: iso(-30), arrival: iso(30), polyline: '_qo]_c^_qo]_c^' };
+  const line = unpack(s.polyline, 4), mid = line.length > 1 && [0, 1].map((k) => (line[0][k] + line[1][k]) / 2), at = (f) => shots(s, now, 4, f);
+  const q = [0, 1].map((k) => line[0][k] + 0.25 * (line[1][k] - line[0][k]));
+  assert.ok(!at(null).gps && Math.abs(at(null).pts[0][0] - mid[0]) < 0.001);
+  const g = at({ p: q, t: now, kmh: 120 }); assert.ok(g.gps && g.kmh === 120 && Math.abs(g.pts[0][0] - q[0]) < 0.001 && Math.abs(calc.vector(g.pts[0], g.pts[2]).km - 2) < 0.05);
+  assert.ok(!at({ p: q, t: now - 300000, kmh: 120 }).gps); assert.ok(!at({ p: [q[0] + 0.5, q[1] - 0.5], t: now, kmh: 120 }).gps);
+});

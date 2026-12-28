@@ -27,7 +27,7 @@ The screenshots show a made-up trip.
 - **Door-to-door search** across Europe, and departures around you.
 - **Notifications** for departures, platform changes, delays and connections at risk. They stay quiet while you are still on the previous train.
 - **Shared expenses** for two, in CHF, EUR and GBP, balanced in CHF.
-- **On board screen**: a speedometer (GPS speed, line limit, top speed) that works offline, but not in tunnels, and the other trains on your line: ahead, behind, and when the next one passes you. Their positions are estimated from timetables and announced delays.
+- **On board screen**: a speedometer (GPS speed, line limit, top speed) that works offline, but not in tunnels, and the other trains on your line: ahead, behind, and when the next one passes you. Their positions are estimated from timetables and announced delays, except in Finland and Norway, which publish real ones.
 - **Seat reservations** with a reminder to cancel a backup seat bought from Czech Railways.
 - **CO₂** of the trip compared with flying, weather, calendar, offline map.
 
