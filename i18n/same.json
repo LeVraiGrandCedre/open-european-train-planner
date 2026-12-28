@@ -117,5 +117,9 @@
  "No Service",
  "vpane {0}",
  "seg dark",
- "trains {0}"
+ "trains {0}",
+ "Traksy",
+ "Carto Tchoo",
+ "{vehicles(mode:RAIL){lastUpdated location{latitude longitude} speed serviceJourney{id}}}",
+ "positions {0}"
 ]
