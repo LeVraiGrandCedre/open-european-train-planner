@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fc from 'fast-check';
 import * as calc from '../public/calc.js';
+import { onPlan } from '../public/gare.js';
 import { unzip } from '../public/zip.js';
 import { local, thin, latest, trainCard } from '../src/routes.js';
 import { fields, matchTrip } from '../src/live.js';
@@ -383,3 +384,7 @@ test('retards : annoncés dès 5 min, puis seulement s’ils bougent de 10 min',
   const x = { type: 'ch', night: false, dur: 60, jitter: 0 }, say = (f) => drive(x, (m) => ({ depDelay: f(m), arrDelay: f(m) })).filter((o) => o.key.includes(':retard')).length;
   assert.equal(say(() => 4), 0); assert.equal(say((m) => (m < -100 ? 0 : m < -90 ? 6 : m < -80 ? 9 : 12)), 1); assert.equal(say((m) => (m < -100 ? 6 : 20)), 2); assert.equal(say((m) => (m < -100 ? 12 : 0)), 2);
 });
+test('plan de gare : une position se pose au bon endroit, distances et angles conservés', () => check(fc.property(fc.double({ min: 0, max: 360, noNaN: true }), fc.double({ min: -300, max: 300, noNaN: true }), fc.double({ min: -300, max: 300, noNaN: true }), (deg, east, north) => {
+  const r = deg * Math.PI / 180, geo = [51.5, -0.13, Math.cos(r), -Math.sin(r), Math.sin(r), Math.cos(r), 40, 90].join(' '), p = [51.5 + north / 110574, -0.13 + east / (111320 * Math.cos(51.5 * Math.PI / 180))], q = onPlan(geo, p);
+  assert.ok(Math.abs(Math.hypot(q[0] - 40, q[1] - 90) - Math.hypot(east, north)) < 0.01); assert.equal(onPlan(undefined, p), null); assert.equal(onPlan('1 2 3', p), null);
+}), 300));

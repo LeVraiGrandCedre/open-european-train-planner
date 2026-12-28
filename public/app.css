@@ -253,3 +253,5 @@ button.quay small:only-child{font-size:1rem;font-weight:600}button.quay{border:0
 .earlier{margin-top:.8rem;color:var(--soft)}.earlier summary{min-height:44px;display:flex;align-items:center;gap:.5rem;cursor:pointer;list-style:none}.earlier summary::-webkit-details-marker{display:none}.earlier .rows{color:var(--ink)}
 .panel>.seg{margin-bottom:1rem}.solde{background:#1E5B45}
 #mapfind{position:absolute;left:14px;right:14px;top:14px;max-width:612px;margin:0 auto;justify-content:flex-start;gap:.7rem;padding:0 1rem;background:#fff;border-radius:16px;box-shadow:0 2px 12px rgba(0,0,0,.2);font-size:1.0625rem;font-weight:500;color:var(--soft)}#mapfind .i{color:var(--ink)}
+.gare .halo{fill:#0A6CFF;fill-opacity:.14;pointer-events:none}.gare .moi{pointer-events:none}.gare .moi circle{fill:#fff}.gare .moi circle+circle{fill:#0A6CFF}.gare .moi.old circle+circle{fill:#8A8A86}
+.gme{position:absolute;right:14px;bottom:calc(46px + env(safe-area-inset-bottom));width:52px;height:52px;min-height:0;padding:0;border:0;border-radius:50%;background:#fff;color:var(--ink);box-shadow:0 2px 10px rgba(0,0,0,.22)}.gme[hidden]{display:none}

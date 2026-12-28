@@ -1,7 +1,7 @@
 // Hors ligne d'abord. On ne garde que les réponses signées par notre serveur (en-tête X-App),
 // pour qu'un portail Wi-Fi de gare ou d'hôtel ne puisse pas remplacer le carnet.
 // Tout changement de l'interface demande de changer VERSION : les téléphones se mettent alors à jour d'un bloc.
-const VERSION = '2.1';
+const VERSION = '2.2';
 const SHELL = 'tp-shell-v1', DATA = 'tp-data-v1';
 const STATIC = ['app.js', 'map.js', 'calc.js', 'gare.js', 'zip.js', 'app.css', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/maplibre.js', 'vendor/maplibre-worker.js', 'vendor/maplibre.css']
   .map((f) => `/${f}`)
@@ -19,7 +19,7 @@ self.addEventListener('install', (e) => e.waitUntil((async () => {
   if (page.ok && page.headers.get('X-App-App')) await c.put('/', page);
   await self.skipWaiting();
 })()));
-self.addEventListener('activate', (e) => e.waitUntil(caches.delete('tp-gares-v1').then(() => self.clients.claim())));
+self.addEventListener('activate', (e) => e.waitUntil(Promise.all([caches.delete('tp-gares-v1'), caches.delete('tp-gares-v2')]).then(() => self.clients.claim())));
 
 async function data(req) {
   const cache = await caches.open(DATA), t = new URL(req.url).searchParams.get('t'), key = `/api/me${t ? `?t=${t}` : ''}`;

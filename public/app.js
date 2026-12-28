@@ -118,12 +118,13 @@ function addressOf(i) {
 }
 const goButton = (t, cls) => { const w = near(t)?.walk; return h('a', { class: `btn ${cls}`, href: goUrl(t, w ? 'walking' : 'transit'), target: '_blank', rel: 'noopener noreferrer' }, icon('out'), 'Y aller'); };
 // ---- ma position. Chaque nouvelle demande peut rouvrir la question d'autorisation de l'iPhone : un seul suivi, relancé seulement s'il s'est vraiment tu.
+let posAcc = 999;
 let watch = null, asked = 0, waiting = false, tries = 0;
 const FAR = 90000;
 const fresh = () => pos && Date.now() - posAt < FAR;
 function gotPosition(p) {
   const first = !pos;
-  pos = [p.coords.latitude, p.coords.longitude]; posAt = Date.now(); posError = waiting = false; if (Date.now() - asked > 30000) tries = 0; noteSpeed(p);
+  pos = [p.coords.latitude, p.coords.longitude]; posAcc = p.coords.accuracy ?? 999; posAt = Date.now(); posError = waiting = false; if (Date.now() - asked > 30000) tries = 0; noteSpeed(p);
   carte.locate(pos);
   document.dispatchEvent(new Event('position'));
   if (first && tab === 'day' && !stack.length) render();
@@ -732,6 +733,9 @@ const gareText = async (id) => { const url = `/gares/${id}.svg`, saved = await c
 async function gareView(g, tab_ = 'plan') {
   const dlg = $('#gare'), body = $('#gbody'), stage = h('div', { class: 'gplan' }), rail = h('div', { class: 'floors', role: 'group', 'aria-label': 'Étages' }), lines = h('div', { class: 'gmetro' });
   let timer = null, view = null;
+  const here = h('button', { class: 'gme', 'aria-label': 'Ma position', hidden: true, onclick: () => view?.mine() }, icon('me'));
+  const locate = () => { if (!stage.isConnected) { document.removeEventListener('position', locate); return clearInterval(spot_); } here.hidden = !view?.place(pos, posAcc, !fresh()); };
+  const spot_ = setInterval(locate, 5000); document.addEventListener('position', locate);
   const pick = (name) => { stage.parentNode.hidden = name !== 'plan'; lines.hidden = name === 'plan'; clearInterval(timer); if (name !== 'plan') { loadMetro(); timer = setInterval(() => dlg.open && !document.hidden && loadMetro(), STEP); } };
   async function loadMetro() {
     if (!lines.childElementCount) lines.replaceChildren(h('p', { class: 'said' }, 'Chargement…'));
@@ -739,7 +743,7 @@ async function gareView(g, tab_ = 'plan') {
   }
   const seg = h('div', { class: 'seg' }, [['plan', 'Plan'], ['metro', 'Métro']].map(([k, label]) => h('label', {}, h('input', { type: 'radio', name: 'gtab', checked: k === tab_, onchange: () => pick(k) }), h('span', {}, label))));
   $('#gtitle').textContent = g.label;
-  body.replaceChildren(seg, rail, h('div', { class: 'gwrap' }, stage, h('a', { class: 'osm', href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener noreferrer' }, '© OpenStreetMap')), lines);
+  body.replaceChildren(seg, rail, h('div', { class: 'gwrap' }, stage, here, h('a', { class: 'osm', href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener noreferrer' }, '© OpenStreetMap')), lines);
   if (!dlg.open) open(dlg, () => { clearInterval(timer); body.replaceChildren(); });
   pick(tab_);
   try {
@@ -748,7 +752,7 @@ async function gareView(g, tab_ = 'plan') {
     // Les étages portent le nom de ce qu'on y trouve, pas un numéro.
     const name = (l) => (l.quays.length ? `Quais ${quaySpan(l.quays)}` : l.metro ? 'Quais du métro' : 'Accès');
     rail.replaceChildren(...(view.levels.length > 1 ? [...view.levels].sort((a, b) => b.quays.length - a.quays.length).map((l) => { const b = h('button', { onclick: () => view.level(l.n) }, name(l)); b.dataset.n = l.n; return b; }) : []));
-    view.level(view.now());
+    view.level(view.now()); locate(); view.reset();
     if (g.quay && !view.found) stage.append(h('p', { class: 'gsay' }, `Quai ${g.quay} : pas repéré sur ce plan`));
   } catch (e) { stage.replaceChildren(h('p', { class: 'said' }, navigator.onLine ? 'Plan indisponible.' : 'Plan pas encore sur ce téléphone.')); }
 }
@@ -772,7 +776,7 @@ const gareRows = (i) => garesOf(i).map((g) => act('plan', `${g.label}${g.quay ? 
 // Plans des gares du voyage gardés sur le téléphone.
 async function keepPlans() {
   if (!window.caches || !navigator.onLine) return;
-  const c = await caches.open('tp-gares-v2'), ids = new Set(items().filter((i) => i.type === 'train' && endOf(i) > Date.now()).flatMap((i) => garesOf(i).map((g) => g.id)));
+  const c = await caches.open('tp-gares-v3'), ids = new Set(items().filter((i) => i.type === 'train' && endOf(i) > Date.now()).flatMap((i) => garesOf(i).map((g) => g.id)));
   for (const id of ids) { const url = `/gares/${id}.svg`; if (!(await c.match(url))) { const res = await fetch(url, { cache: 'reload' }).catch(() => null); if (res?.ok && res.headers.get('X-App')) await c.put(url, res); } }
 }
 // ---- CO2

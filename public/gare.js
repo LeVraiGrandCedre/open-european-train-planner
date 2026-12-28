@@ -44,6 +44,12 @@ export function gareOf(name, p) {
 }
 // « 7 », « 8E », « 5AB » (secteurs) : le quai tel qu'il est écrit sur le plan.
 export const quayKeys = (q, known) => { const v = String(q || '').trim().toLowerCase(), n = v.match(/^\d+/)?.[0], has = known.find((x) => x.toLowerCase() === v); return has ? [has] : n ? (known.includes(n) ? [n] : known.filter((x) => x.toLowerCase().replace(/[a-z]$/, '') === n)) : []; };
+// Une position sur la Terre vers sa place sur le plan. geo : latitude et longitude d'origine, puis la rotation et le décalage.
+export function onPlan(geo, [lat, lon]) {
+  const v = String(geo || '').split(' ').map(Number); if (v.length !== 8 || v.some((n) => !Number.isFinite(n))) return null;
+  const [la, lo, a, b, c, d, e, f] = v, east = (lon - lo) * 111320 * Math.cos((la * Math.PI) / 180), south = (la - lat) * 110574;
+  return [a * east + b * south + e, c * east + d * south + f];
+}
 const NS = 'http://www.w3.org/2000/svg';
 const s = (tag, props = {}, ...kids) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(props)) e.setAttribute(k, v); e.append(...kids); return e; };
 const PIC = {
@@ -73,9 +79,12 @@ export function plan(host, text, { quay = null, metro = 'M', onlevel } = {}) {
   marks.sort((a, b) => a.rank - b.rank);
   for (const e of svg.querySelectorAll('.quai[data-q],.bord')) if (has(e)) e.classList.add('on');
   svg.classList.toggle('cherche', want.size > 0 && marks.some((m) => m.on));
-  let k = 1, x = 0, y = 0, cur = main, fit = 1, base = 1;
+  let k = 1, x = 0, y = 0, cur = main, fit = 1, base = 1, me = null;
+  // Ma position : le plan connaît sa place sur la Terre (1 unité = 1 m). L'étage, lui, reste inconnu.
+  const halo = s('circle', { class: 'halo' }), dot = s('g', { class: 'moi' }, s('circle', { r: 10 }), s('circle', { r: 7 })); world.append(halo, dot);
+  const pin = () => { for (const v of [halo, dot]) v.style.display = me ? '' : 'none'; if (!me) return; for (const [a, v] of [['cx', me.x], ['cy', me.y], ['r', me.r]]) halo.setAttribute(a, v); dot.setAttribute('transform', `translate(${me.x} ${me.y}) scale(${1 / k})`); };
   const draw = () => {
-    world.setAttribute('transform', `translate(${x} ${y}) scale(${k})`);
+    world.setAttribute('transform', `translate(${x} ${y}) scale(${k})`); pin();
     // Les repères se cachent plutôt que de se chevaucher ; en zoomant, ils apparaissent.
     // D'abord quais, sorties, métro, toilettes et billets. En s'approchant : ascenseurs et escaliers.
     const put = [], near = k > base * 1.4; svg.classList.toggle('pres', near);
@@ -100,8 +109,13 @@ export function plan(host, text, { quay = null, metro = 'M', onlevel } = {}) {
   const start = () => {
     whole(); const b = size(), nums = marks.filter((v) => v.lv === cur && v.g.classList.contains('pq')), m = nums.find((v) => v.on) || nums.sort((a, c) => a.y - c.y)[nums.length >> 1]; if (!m) return;
     const xs = nums.map((v) => v.x), wide = Math.max(60, Math.max(...xs) - Math.min(...xs) + 50); k = Math.max(fit, Math.min(4, (b.width * .92) / wide, fit * (+svg.dataset.cul ? 4 : 2.8))); if (m.on) k = Math.max(k, Math.min(2.4, b.width / 200)); base = k;
-    const cul = +svg.dataset.cul; x = m.on ? b.width / 2 - m.x * k : (b.width - (Math.max(...xs) + Math.min(...xs)) * k) / 2; y = b.height * (cul > 0 ? .58 : cul < 0 ? .4 : .5) - m.y * k; hold(); draw();
+    const cul = +svg.dataset.cul; x = m.on ? b.width / 2 - m.x * k : (b.width - (Math.max(...xs) + Math.min(...xs)) * k) / 2; y = b.height * (cul > 0 ? .58 : cul < 0 ? .4 : .5) - m.y * k;
+    // Mon quai et moi, ensemble à l'écran.
+    if (m.on && me) { k = Math.max(fit, Math.min(k, (b.width - 110) / Math.max(1, Math.abs(m.x - me.x)), (b.height - 170) / Math.max(1, Math.abs(m.y - me.y)))); base = k; x = b.width / 2 - ((m.x + me.x) / 2) * k; y = b.height / 2 - ((m.y + me.y) / 2) * k; }
+    hold(); draw();
   };
+  const place = (p, acc, old) => { const q = p && acc <= 200 ? onPlan(svg.dataset.geo, p) : null; me = q && q[0] > -120 && q[1] > -120 && q[0] < W + 120 && q[1] < H + 120 ? { x: q[0], y: q[1], r: Math.max(4, acc) } : null; dot.classList.toggle('old', !!old); pin(); return !!me; };
+  const mine = () => { if (!me) return; const b = size(); k = Math.max(k, base); x = b.width / 2 - me.x * k; y = b.height / 2 - me.y * k; hold(); draw(); };
   const level = (n) => { const was = cur; cur = levels.find((l) => l.dataset.n === String(n)) || cur; for (const l of levels) l.style.display = l === cur ? '' : 'none'; if (cur !== was) start(); else draw(); onlevel?.(cur.dataset.n); };
   const zoom = (f, cx, cy) => { const o = k; k = Math.max(fit * .8, Math.min(12, k * f)); x = cx - ((cx - x) * k) / o; y = cy - ((cy - y) * k) / o; hold(); paint(); };
   const pts = new Map(); let gap = 0, tap = 0;
@@ -116,5 +130,5 @@ export function plan(host, text, { quay = null, metro = 'M', onlevel } = {}) {
   svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
   svg.addEventListener('wheel', (e) => { e.preventDefault(); zoom(Math.exp(-e.deltaY / 300), ...at(e)); }, { passive: false });
   level(cur.dataset.n); start();
-  return { level, zoom: (f) => { const b = size(); zoom(f, b.width / 2, b.height / 2); }, reset: start, found: marks.some((m) => m.on), north: +svg.dataset.nord, levels: levels.filter((l, n) => l.dataset.quais || l === hall || !levels.slice(0, n).some((x) => !x.dataset.quais && x !== hall)).map((l) => ({ n: l.dataset.n, quays: l.dataset.quais.split(' ').filter(Boolean), metro: !!l.querySelector('.quai.m') })), now: () => cur.dataset.n };
+  return { level, place, mine, zoom: (f) => { const b = size(); zoom(f, b.width / 2, b.height / 2); }, reset: start, found: marks.some((m) => m.on), north: +svg.dataset.nord, levels: levels.filter((l, n) => l.dataset.quais || l === hall || !levels.slice(0, n).some((x) => !x.dataset.quais && x !== hall)).map((l) => ({ n: l.dataset.n, quays: l.dataset.quais.split(' ').filter(Boolean), metro: !!l.querySelector('.quai.m') })), now: () => cur.dataset.n };
 }

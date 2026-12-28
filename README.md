@@ -21,7 +21,7 @@ The screenshots show a made-up trip.
 - **Tickets offline.** PDFs and images are encrypted on the server and stored on each phone. Everyone only sees their own.
 - **Live data.** Delays, platforms and cancellations, with a fallback when a source does not answer.
 - **Where you are.** Train position from GPS or the timetable, next stop, changes, high-speed sections.
-- **Station maps**, floor by floor, with your platform highlighted. 34 large stations in France, Great Britain, Switzerland, Germany and Prague, drawn from OpenStreetMap and kept on the phone.
+- **Station maps**, floor by floor, with your platform highlighted and your own position. 34 large stations in France, Great Britain, Switzerland, Germany and Prague, drawn from OpenStreetMap and kept on the phone.
 - **Metros** at those stations: next departures and disruptions.
 - **Eurostar check-in**: when to leave from where you are, with a reminder, before the gates close.
 - **Door-to-door search** across Europe, and departures around you.
