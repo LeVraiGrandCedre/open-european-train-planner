@@ -672,7 +672,7 @@ const nextSight = (i) => { const km = kmOf(i); return km == null ? null : ahead(
 function windowView(i, host) {
   const big = h('div', { class: 'wbig', role: 'status' }), list = h('ol', { class: 'wlist' }); host.replaceChildren(big, list);
   let order = '';
-  const about = (v) => [v.kind, v.ele && `${chf(v.ele).slice(0, -3)} m`, v.side && `${far(v.off)} de la voie`].filter(Boolean).join(' · ');
+  const about = (v) => [v.kind, v.ele && `${chf(v.ele).slice(0, -3)} m`, v.side && v.off >= 0.3 && `${far(v.off)} de la voie`].filter(Boolean).join(' · ');
   const paint = () => {
     const r = rideOf(i), km = kmOf(i), all = me.vues?.[i.id] || [], next = km == null ? all : ahead(all, km), v = next[0];
     if (!v) { big.replaceChildren(h('p', { class: 'wsay' }, 'Plus rien à guetter d’ici l’arrivée.')); return list.replaceChildren(); }

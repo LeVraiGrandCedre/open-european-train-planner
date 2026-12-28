@@ -652,7 +652,7 @@
  "Lac": "Lake",
  "Bras de mer": "Sea inlet",
  "Lande": "Moor",
- "carte {0}": "map {0}",
+ "carte {0} {1}": "map {0} {1}",
  "carte trop lente": "map too slow",
  "{0} de la voie": "{0} from the line",
  "Il est {0}, {1}": "It’s {0}, {1}",
