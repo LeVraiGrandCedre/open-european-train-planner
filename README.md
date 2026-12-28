@@ -1,0 +1,108 @@
+# Open European Train Planner
+
+One page for a train trip across Europe: tickets, live delays, platforms, seats and shared expenses. It keeps working without a network, and you host it yourself on Cloudflare's free plan.
+
+*[Version française plus bas](#en-français)*
+
+<p>
+<img src="docs/day.png" width="24%" alt="Current day, on board a TGV">
+<img src="docs/detail.png" width="24%" alt="Train position and high-speed line">
+<img src="docs/seat.png" width="24%" alt="Seat in the coach and direction of travel">
+<img src="docs/map.png" width="24%" alt="Map of the journey">
+</p>
+
+The screenshots show a made-up trip.
+
+## What it does
+
+- **Tickets offline.** PDFs and images are encrypted on the server and stored on each phone. Everyone only sees their own.
+- **Live data.** Delays, platforms and cancellations, with a fallback when a source does not answer.
+- **Where you are.** Train position from GPS or the timetable, next stop, changes, high-speed sections.
+- **Door-to-door search** across Europe, and departures around you.
+- **Notifications** for departures, platform changes, delays and connections at risk. They stay quiet while you are still on the previous train.
+- **Shared expenses** for two, in CHF, EUR and GBP, balanced in CHF.
+- **Seat reservations** with a reminder to cancel a backup seat bought from Czech Railways.
+- **CO₂** of the trip compared with flying, weather, calendar, offline map.
+
+## Coverage
+
+| Country | Timetables | Live | Coach order |
+| --- | --- | --- | --- |
+| Switzerland | transport.opendata.ch | yes | yes |
+| France | Transitous | SNCF feed for TGVs, Transitous | trains shared with Switzerland |
+| Great Britain | Realtime Trains, Transitous | yes, with your own free key | no |
+| Eurostar | Transitous | Eurostar feed | usual order |
+| Germany and others | Transitous | depends on the country | trains shared with Switzerland |
+
+Public data can be late or wrong. **Always trust the station boards and announcements.**
+
+## Install
+
+You need a free [Cloudflare](https://dash.cloudflare.com/sign-up) account, with R2 enabled, and Node 22 or later.
+
+```sh
+git clone https://github.com/LeVraiGrandCedre/open-european-train-planner
+cd open-european-train-planner
+npm install
+npx wrangler login
+npx wrangler d1 create train-planner          # copy the database_id into wrangler.jsonc
+npx wrangler r2 bucket create train-planner
+npm run deploy                                # or: npm run deploy:fr
+npx wrangler secret put SETUP_CODE            # choose a long secret
+```
+
+Open the address printed by `deploy`, type your name, your e-mail and the setup code. Your access code is shown once. On a phone, add the page to the home screen: offline mode and notifications need it on iPhone.
+
+**Lost access?** Open `/setup` again with the setup code: you get a new code and keep your data. To close that door, run `npx wrangler secret delete SETUP_CODE`.
+
+**Other people** (⋯ › Settings › People):
+
+- **Travels with me**: same rights on the shared trip, own tickets, shared expenses. One person at most.
+- **Guest**: signs in with their e-mail only and reads the shared trip, without tickets, codes or expenses. With a code, they also create their own private trips.
+
+> A guest's e-mail address is enough to read the shared itinerary. If that is too open for you, do not add guests.
+
+**British trains**: get a free token on [api-portal.rtt.io](https://api-portal.rtt.io) and paste it in ⋯ › Settings › Realtime Trains.
+
+## Limits and good manners
+
+`src/budget.js` caps the calls to each service, below their real limits. When a cap gets close, the interface says so and guests are slowed down first. A simulation with three phones open all day used less than 10 % of Cloudflare's daily free requests. Please keep these caps: several sources are run by volunteers.
+
+## Privacy
+
+- No analytics, no third-party script, no e-mail sent. E-mail addresses and codes are only stored as hashes.
+- Tickets are encrypted (AES-GCM) before reaching R2. The key is in your own D1 database: this protects against a leaked bucket, not against someone who controls your Cloudflare account.
+- Stations, times and approximate coordinates are sent to the services above. Names, tickets and seats never are.
+- Every page asks search engines not to index it.
+
+Found a security issue? Please use [a private advisory](https://github.com/LeVraiGrandCedre/open-european-train-planner/security/advisories/new) rather than a public issue.
+
+## Development
+
+```sh
+echo 'SETUP_CODE=secret' > .dev.vars
+npm run dev                                   # http://localhost:8787
+npm test
+```
+
+`test/access.mjs` tries every role on every address (about 1650 checks); its header says how to run it.
+
+No framework. The code and its comments are written in French; `scripts/build.mjs` produces the English version from `i18n/en.json` and stops if a sentence is missing. To add a language, copy that file and run `node scripts/build.mjs <language>`. After changing anything in `public/`, bump `VERSION` in `public/sw.js`.
+
+## How it was made
+
+I am not a developer. I built this for my own trip with Claude, Anthropic's assistant, partly while on the train. Read the code before trusting it with anything important, and corrections are welcome.
+
+---
+
+## En français
+
+Une seule page pour un voyage en train en Europe : billets, retards, quais, places et dépenses partagées. Elle fonctionne sans réseau et s'héberge gratuitement sur votre propre compte Cloudflare.
+
+L'installation est la même que ci-dessus, avec `npm run deploy:fr` pour l'interface en français. Ouvrez ensuite l'adresse affichée et saisissez votre prénom, votre e-mail et le code choisi avec `SETUP_CODE`.
+
+Les données publiques peuvent être en retard ou fausses : **les annonces en gare font foi.**
+
+## License
+
+[MIT](LICENSE) for the code. The high-speed line data comes from OpenStreetMap and is under the ODbL. See [THIRD_PARTY.md](THIRD_PARTY.md).

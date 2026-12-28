@@ -1,0 +1,18 @@
+{
+  "name": "open-european-train-planner",
+  "version": "1.0.0",
+  "description": "Self-hosted, offline-first companion for European train trips: tickets, live delays, platforms, seats and shared expenses on one page.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "repository": "github:LeVraiGrandCedre/open-european-train-planner",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "npm run build && wrangler dev --local",
+    "deploy": "npm run build && wrangler deploy",
+    "deploy:fr": "node scripts/build.mjs fr && wrangler deploy",
+    "test": "node --import ./test/hook.mjs --test test/properties.test.mjs"
+  },
+  "devDependencies": { "acorn": "^8.14.0", "fast-check": "^4.0.0", "wrangler": "^4.50.0" }
+}

@@ -1,0 +1,176 @@
+// Itinéraires porte à porte dans toute l'Europe : Transitous (données ouvertes, sans clé, usage non commercial).
+// Sert aussi de deuxième source pour les trains du programme quand la première ne répond pas.
+import { decode, vector } from '../public/calc.js';
+import { eurostar } from './highspeed.js';
+import { agent } from './config.js';
+
+const API = 'https://api.transitous.org/api';
+const ask = async (path, q, ttl) => {
+  const res = await fetch(`${API}${path}?${new URLSearchParams(q)}`, { headers: { 'User-Agent': agent() }, signal: AbortSignal.timeout(12000), cf: { cacheTtl: ttl, cacheEverything: true } });
+  if (!res.ok) throw new Error(`source ${res.status}`);
+  return res.json();
+};
+// Marche acceptée jusqu'à 45 min : les jours fériés, les bus de ville ne roulent pas toujours.
+const FEET = { maxPreTransitTime: '2700', maxPostTransitTime: '2700' };
+export const COORD = /^-?\d{1,2}(\.\d+)?,-?\d{1,3}(\.\d+)?$/;
+
+export async function places(q, near) {
+  const list = await ask('/v1/geocode', { text: q, language: 'fr', ...(near ? { place: near, placeBias: '3' } : {}) }, 86400);
+  const seen = new Set(), out = [];
+  for (const x of list) {
+    if (x.country && !/^(GB|IE|FR|CH|BE|NL|DE|IT|AT|LU|ES)$/.test(x.country)) continue;
+    const area = (x.areas || []).find((a) => a.default)?.name || (x.areas || []).filter((a) => a.adminLevel >= 6).at(0)?.name || '';
+    const k = `${x.name}|${area}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ name: x.name, area: area === x.name ? '' : area, stop: x.type === 'STOP', lat: x.lat, lon: x.lon });
+  }
+  return out.slice(0, 7);
+}
+
+// Heure locale avec décalage, comme dans l'itinéraire : 2026-12-08T10:45+00:00
+const formats = new Map();
+export function local(iso, tz) {
+  const d = new Date(iso), z = tz || 'Europe/Zurich';
+  if (!formats.has(z)) formats.set(z, new Intl.DateTimeFormat('en-GB', { timeZone: z, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
+  const p = Object.fromEntries(formats.get(z).formatToParts(d).map((x) => [x.type, x.value]));
+  const off = Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(d / 60000) * 60000) / 60000), a = Math.abs(off);
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}${off < 0 ? '-' : '+'}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`;
+}
+const late = (l, a, b) => (l.realTime && l[a] && l[b] ? Math.round((new Date(l[a]) - new Date(l[b])) / 60000) : null);
+// « 2 (U5) » : la ligne est déjà affichée à côté.
+const quayOf = (t) => String(t || '').replace(/\s*\(.*\)$/, '') || null;
+const clean = (n) => String(n || '').replace(/ Hall [\d -]+$/, '');
+const MODE = (l) => (l.mode === 'WALK' ? 'walk' : /RAIL|LONG_DISTANCE|HIGHSPEED|SUBURBAN/.test(l.mode) ? 'train' : /SUBWAY|METRO/.test(l.mode) ? 'metro' : l.mode === 'TRAM' ? 'tram' : /COACH/.test(l.mode) ? 'coach' : l.mode === 'BUS' ? 'bus' : 'other');
+function leg(l, tz) {
+  const zf = l.from.tz || tz, zt = l.to.tz || tz;
+  return {
+    mode: MODE(l),
+    from: clean(l.from.name), to: clean(l.to.name), start: local(l.scheduledStartTime || l.startTime, zf), stop: local(l.scheduledEndTime || l.endTime, zt),
+    depDelay: late(l, 'startTime', 'scheduledStartTime'), arrDelay: late(l, 'endTime', 'scheduledEndTime'), platform: quayOf(l.from.track), arrPlatform: quayOf(l.to.track),
+    line: /^[A-Z]{2}\d{5,}/.test(l.displayName || '') ? '' : l.displayName || l.routeShortName || '', operator: l.agencyName || '', headsign: l.headsign || '', cancelled: !!l.cancelled,
+    a: [l.from.lat, l.from.lon], b: [l.to.lat, l.to.lon], crs: /^gb-/.test(l.from.stopId || '') && /^[A-Z]{3}$/.test(l.from.stopCode || '') ? l.from.stopCode : null, ch: /^ch-/.test(l.from.stopId || ''), chTo: /^ch-/.test(l.to.stopId || ''), crsTo: /^gb-/.test(l.to.stopId || '') && /^[A-Z]{3}$/.test(l.to.stopCode || '') ? l.to.stopCode : null, dist: l.distance ? Math.round(l.distance) : null,
+  };
+}
+// coach=false : sans les cars longue distance (le pass Interrail couvre les trains).
+export async function routes(from, to, time, arrive, coach) {
+  const data = await ask('/v5/plan', { fromPlace: from, toPlace: to, time, numItineraries: '8', language: 'fr', ...FEET, ...(arrive ? { arriveBy: 'true' } : {}), ...(coach ? {} : { transitModes: 'RAIL,SUBWAY,TRAM,BUS,FERRY' }) }, 60);
+  return (data.itineraries || []).slice(0, 12).map((i) => {
+    const tz = i.legs.find((l) => l.from.tz)?.from.tz;
+    // Les marches de moins d'une minute aux extrémités n'apprennent rien.
+    const legs = i.legs.map((l) => leg(l, tz)).filter((l) => l.mode !== 'walk' || new Date(l.stop) - new Date(l.start) > 90000);
+    return { start: local(i.startTime, tz), stop: local(i.endTime, i.legs.findLast((l) => l.to.tz)?.to.tz || tz), transfers: i.transfers, legs };
+  }).filter((i) => i.legs.length);
+}
+// Prochains départs autour d'un point : tous les transports, dans l'ordre, une ligne et une direction groupées.
+export async function nearby(at) {
+  const { stopTimes } = await ask('/v5/stoptimes', { center: at, radius: '400', n: '60', language: 'fr' }, 30), out = new Map();
+  for (const s of stopTimes || []) {
+    const p = s.place, when = p.departure || p.scheduledDeparture;
+    if (!when || new Date(when) < Date.now() - 30000) continue;
+    const line = s.displayName || s.routeShortName || '', k = `${line}|${s.headsign}`;
+    if (!out.has(k)) out.set(k, { mode: MODE(s), line, to: clean(s.headsign), stop: clean(p.name), track: quayOf(p.track), times: [] });
+    const g = out.get(k);
+    if (g.times.length < 3) g.times.push({ at: when, late: s.realTime && p.scheduledDeparture ? Math.round((new Date(when) - new Date(p.scheduledDeparture)) / 60000) : null, off: !!(s.cancelled || p.cancelled) });
+  }
+  return [...out.values()].slice(0, 24);
+}
+// Trajet en plusieurs trains, hors de Suisse : retard, quais et suppression de chaque tronçon.
+export async function legsLive(item) {
+  const rides = item.legs.filter((l) => l.mode !== 'walk').slice(0, 6), at = (p) => `${p[0]},${p[1]}`;
+  // En route, seuls les trains des 3 prochaines heures comptent : on ménage un service bénévole.
+  const reach = +new Date(rides[0].start) - Date.now() > 3 * 3600e3 ? 24 : 3;
+  const legs = await Promise.all(rides.map(async (l) => {
+    const dep = +new Date(l.start), end = +new Date(l.stop);
+    if (end < Date.now() - 1800e3 || dep - Date.now() > reach * 3600e3) return null;
+    try {
+      const its = (await ask('/v5/plan', { fromPlace: at(l.a), toPlace: at(l.b), time: new Date(dep - 120000).toISOString(), numItineraries: '4' }, 60)).itineraries || [];
+      const m = its.flatMap((i) => i.legs).find((x) => x.mode !== 'WALK' && Math.abs(new Date(x.scheduledStartTime) - dep) < 60000 && Math.abs(new Date(x.scheduledEndTime) - end) < 15 * 60000);
+      return m ? { dep: late(m, 'startTime', 'scheduledStartTime'), arr: late(m, 'endTime', 'scheduledEndTime'), platform: quayOf(m.from.track), arrPlatform: quayOf(m.to.track), cancelled: !!m.cancelled } : null;
+    } catch (e) { console.error('tronçon', e.message); return null; }
+  }));
+  if (!legs.some(Boolean)) return null;
+  return { legs, platform: legs[0]?.platform || null, depDelay: legs[0]?.dep ?? null, arrPlatform: legs.at(-1)?.arrPlatform || null, arrDelay: legs.at(-1)?.arr ?? null, cancelled: legs.some((l) => l?.cancelled) };
+}
+// Même train retrouvé par son heure de départ entre les deux gares.
+export async function sameTrain(item) {
+  if (!item.path) return null;
+  const at = (p) => `${p[0]},${p[1]}`, dep = +new Date(item.start);
+  const data = await ask('/v5/plan', { fromPlace: at(item.path[0]), toPlace: at(item.path.at(-1)), time: new Date(dep - 20 * 60000).toISOString(), numItineraries: '4', transitModes: 'RAIL' }, 60);
+  for (const i of data.itineraries || []) for (const l of i.legs) {
+    if (l.mode === 'WALK' || Math.abs(new Date(l.scheduledStartTime) - dep) > 60000) continue;
+    const end = Math.abs(new Date(l.scheduledEndTime) - new Date(item.stop)) < 20 * 60000;
+    return { platform: quayOf(l.from.track), arrPlatform: end ? quayOf(l.to.track) : null, depDelay: late(l, 'startTime', 'scheduledStartTime'), arrDelay: end ? late(l, 'endTime', 'scheduledEndTime') : null, cancelled: !!l.cancelled };
+  }
+  return null;
+}
+
+// ---- tracé réel et arrêts, pour la carte
+// Allège le tracé (Douglas-Peucker, environ 150 m).
+export function thin(pts, eps = 0.0014, digits = 4) {
+  if (pts.length < 3) return pts;
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+  const todo = [[0, pts.length - 1]];
+  while (todo.length) {
+    const [a, b] = todo.pop(), [y1, x1] = pts[a], [y2, x2] = pts[b], dx = x2 - x1, dy = y2 - y1, len = dx * dx + dy * dy;
+    let far = 0, at = 0;
+    // Distance au segment, et non à la droite : un tracé en boucle garde sa forme.
+    for (let n = a + 1; n < b; n++) {
+      const u = len ? Math.max(0, Math.min(1, ((pts[n][1] - x1) * dx + (pts[n][0] - y1) * dy) / len)) : 0;
+      const d = Math.hypot(pts[n][1] - x1 - u * dx, pts[n][0] - y1 - u * dy);
+      if (d > far) { far = d; at = n; }
+    }
+    if (far > eps) { keep[at] = 1; todo.push([a, at], [at, b]); }
+  }
+  return pts.filter((_, n) => keep[n]).map(([a, b]) => [Math.round(a * 10 ** digits) / 10 ** digits, Math.round(b * 10 ** digits) / 10 ** digits]);
+}
+const path = (l) => decode(l.legGeometry.points, l.legGeometry.precision);
+const calls = (l) => (l.intermediateStops || []).map((s) => [clean(s.name), Math.round(s.lat * 1e4) / 1e4, Math.round(s.lon * 1e4) / 1e4, local(s.scheduledDeparture || s.scheduledArrival, s.tz).slice(11, 16), local(s.scheduledArrival || s.scheduledDeparture, s.tz).slice(11, 16)]);
+export async function trackOf(item) {
+  const at = (p) => `${p[0]},${p[1]}`, dep = +new Date(item.start), end = +new Date(item.stop);
+  const known = eurostar(item);
+  if (known) return known;
+  const plan = async (a, b, t, extra) => (await ask('/v5/plan', { fromPlace: at(a), toPlace: at(b), time: new Date(t).toISOString(), numItineraries: '4', ...extra }, 3600)).itineraries?.flatMap((i) => i.legs).filter((l) => l.mode !== 'WALK' && l.legGeometry?.points) || [];
+  const rail = { transitModes: 'RAIL' }, a = item.path[0], b = item.path.at(-1);
+  if (item.legs) {
+    const its = (await ask('/v5/plan', { fromPlace: at(a), toPlace: at(b), time: new Date(dep - 60000).toISOString(), numItineraries: '3' }, 3600)).itineraries || [];
+    const it = its.find((x) => x.legs.some((l) => l.mode !== 'WALK' && Math.abs(new Date(l.scheduledStartTime) - dep) < 60000));
+    if (!it) return null;
+    const legs = it.legs.filter((l) => l.mode !== 'WALK' && l.legGeometry);
+    return { line: legs.flatMap((l) => thin(path(l), 0.0006)), calls: legs.flatMap((l, n) => [...(n ? [[clean(l.from.name), l.from.lat, l.from.lon, local(l.scheduledStartTime, l.from.tz).slice(11, 16)]] : []), ...calls(l)]) };
+  }
+  const same = (l) => Math.abs(new Date(l.scheduledStartTime) - dep) < 60000;
+  const direct = (await plan(a, b, dep - 20 * 60000, rail)).find((l) => same(l) && Math.abs(new Date(l.scheduledEndTime) - end) < 20 * 60000);
+  if (direct) return { line: thin(path(direct)), calls: calls(direct) };
+  // Train de nuit écossais : la rame se sépare à Édimbourg, le calculateur le connaît en deux morceaux.
+  if (!/sleeper/i.test(item.title)) return null;
+  const mid = [55.9524, -3.1882];
+  const first = (await plan(a, b, dep - 20 * 60000, {})).find(same), last = (await plan(mid, b, end - 5.5 * 3600e3, rail)).find((l) => Math.abs(new Date(l.scheduledEndTime) - end) < 20 * 60000);
+  if (!first || !last) return null;
+  const up = path(first), gap = (p) => (p[0] - mid[0]) ** 2 + ((p[1] - mid[1]) * 0.56) ** 2;
+  const cut = up.reduce((m, p, n) => (gap(p) < gap(up[m]) ? n : m), 0);
+  return { line: [...thin(up.slice(0, cut + 1)), ...thin(path(last))], calls: [...calls(first).filter((c) => c[1] < 55.5), ['Edinburgh', mid[0], mid[1], local(last.scheduledStartTime, 'Europe/London').slice(11, 16)], ...calls(last)] };
+}
+
+// ---- à pied, ou en ville : chemin réel entre deux points
+const brief = (l) => ({ mode: MODE(l), line: l.displayName || l.routeShortName || '', min: Math.round((new Date(l.endTime) - new Date(l.startTime)) / 60000), to: clean(l.to.name), headsign: l.headsign || '', start: local(l.startTime, l.from.tz) });
+export async function walk(from, to) {
+  const d = (await ask('/v5/plan', { fromPlace: from, toPlace: to, time: new Date().toISOString(), directModes: 'WALK', transitModes: 'FERRY', numItineraries: '1', maxDirectTime: '5400' }, 300)).direct?.[0];
+  const legs = d?.legs.filter((l) => l.legGeometry) || [];
+  return legs.length ? { min: Math.round(d.duration / 60), dist: Math.round(legs.reduce((n, l) => n + (l.distance || 0), 0)), line: legs.flatMap((l) => thin(path(l), 0.00004, 5)) } : null;
+}
+// Transfert du programme : à pied si c'est court, sinon le meilleur trajet, cars compris.
+export async function transfer(a, b, start) {
+  const at = (p) => `${p[0]},${p[1]}`;
+  if (vector(a, b).km < 2) { const w = await walk(at(a), at(b)); if (w) return { ...w, line: w.line, legs: [{ mode: 'walk', min: w.min }] }; }
+  const its = (await ask('/v5/plan', { fromPlace: at(a), toPlace: at(b), time: new Date(start).toISOString(), numItineraries: '4', ...FEET }, 3600)).itineraries || [];
+  const best = its.filter((x) => new Date(x.startTime) - new Date(start) < 4 * 3600e3).sort((x, y) => new Date(x.endTime) - new Date(y.endTime) || x.transfers - y.transfers)[0];
+  if (!best) return null;
+  return { min: Math.round(best.duration / 60), line: best.legs.filter((l) => l.legGeometry).flatMap((l) => thin(path(l), l.mode === 'WALK' ? 0.00004 : 0.0003, 5)), legs: best.legs.map(brief).filter((l) => l.mode !== 'walk' || l.min > 1) };
+}
+// Tracé d'un trajet trouvé dans la recherche, décodé par le téléphone.
+export async function shape(from, to, start) {
+  const t = +new Date(start), its = (await ask('/v5/plan', { fromPlace: from, toPlace: to, time: new Date(t).toISOString(), numItineraries: '5', ...FEET }, 300)).itineraries || [];
+  const it = its.find((x) => Math.abs(new Date(x.startTime) - t) < 60000) || its.find((x) => x.legs.some((l) => l.mode !== 'WALK' && new Date(l.scheduledStartTime) - t >= 0 && new Date(l.scheduledStartTime) - t < 900000));
+  return (it?.legs || []).filter((l) => l.legGeometry?.points).map((l) => ({ mode: MODE(l), g: l.legGeometry.points, p: l.legGeometry.precision }));
+}

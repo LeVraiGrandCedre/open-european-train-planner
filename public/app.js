@@ -1,0 +1,1420 @@
+import { unzip } from '/zip.js';
+import * as carte from '/map.js';
+import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, carbon, resState, legLate, weatherPlaces, spot } from '/calc.js';
+
+const $ = (s) => document.querySelector(s);
+const main = $('#main');
+const SHELL = 'tp-shell-v1', DATA = 'tp-data-v1';
+// Personnes, envoyées par le serveur. PAIR : un ou deux voyageurs du voyage commun.
+let NAMES = {}, PAIR = [];
+const both = () => PAIR.map((x) => NAMES[x]).join(' & ');
+// Voyage affiché : « main » est le voyage commun. home : l'accueil, avec tous ses voyages.
+let tid = 'main', home = false;
+const withTrip = (path, t = tid) => (t === 'main' ? path : `${path}${path.includes('?') ? '&' : '?'}t=${t}`);
+let me = null, tab = 'day', day = null, pos = null, posAt = 0, speed = null, posError = false, focus = null;
+const live = {};
+
+// Construit des éléments sans jamais injecter de HTML.
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k === 'href' && !/^(https:|tel:|mailto:|shortcuts:|intent:)/.test(v)) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...kids.flat(3).filter((x) => x != null && x !== false));
+  return el;
+}
+// ---- pictogrammes, dessinés pour le carnet (trait de 2 sur une grille de 24)
+const ICONS = {
+  train: 'M7 3h10a3 3 0 0 1 3 3v8a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V6a3 3 0 0 1 3-3ZM4 11h16M12 3v8M8 14.5h.01M16 14.5h.01M8 18l-2 3M16 18l2 3',
+  walk: 'M13 4.5h.01M9 21l2.5-6-2.5-3 1-4.5 3 1 1.5 3 3 1M10 7.5 7 9.5V13M11.5 15l3 2 1 4',
+  hotel: 'M3 5v14M3 16h18M21 19v-6a3 3 0 0 0-3-3h-7v6M7 12.5h.01',
+  note: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.500 9.700l5.900-.9Z',
+  plan: 'M12 21s7-6.200 7-11.500a7 7 0 0 0-14 0C5 14.800 12 21 12 21ZM12 9.500h.01',
+  ticket: 'M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4ZM14 6v2M14 11v2M14 16v2',
+  day: 'M5 5h14v15H5ZM5 10h14M9 3v4M15 3v4', map: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2ZM9 4v14M15 6v14',
+  today: 'M6 4v16M6 6.500h.01M6 12h.01M6 17.500h.01M10.500 6.500H20M10.500 12H17M10.500 17.500H20',
+  sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400', part: 'M8 7.500a3.500 3.500 0 0 1 6.300-1M8.500 2v1.500M3.500 7.500H5M4.600 3.600l1 1M8 20h9a4 4 0 0 0 .6-7.950A5.500 5.500 0 0 0 7 13.200 3.450 3.450 0 0 0 8 20Z', cloud: 'M7 19h10a4.500 4.500 0 0 0 .7-8.950A6 6 0 0 0 6 11.200 3.950 3.950 0 0 0 7 19Z', rain: 'M7 15h10a4 4 0 0 0 .6-7.950A5.500 5.500 0 0 0 6.500 8 3.550 3.550 0 0 0 7 15ZM8 18l-1 3M12.500 18l-1 3M17 18l-1 3', snow: 'M7 15h10a4 4 0 0 0 .6-7.950A5.500 5.500 0 0 0 6.500 8 3.550 3.550 0 0 0 7 15ZM8 19h.01M12 21h.01M16 19h.01', fog: 'M7 12h10a4 4 0 0 0 .3-7.950A5.500 5.500 0 0 0 6.500 5.200 3.450 3.450 0 0 0 7 12ZM4 16h16M6 20h12', storm: 'M7 14h10a4 4 0 0 0 .6-7.950A5.500 5.500 0 0 0 6.500 7 3.550 3.550 0 0 0 7 14ZM12.500 14l-2.500 4h4l-2.500 4',
+  more: 'M5 12h.01M12 12h.01M19 12h.01', ok: 'M5 12.500l4.500 4.500L19 7.500', copy: 'M9 9h11v11H9ZM5 15H4V4h11v1',
+  out: 'M8 16 17 7M9 7h8v8', next: 'M9 5l7 7-7 7', arrow: 'M12 20V5M5.500 11.500 12 5l6.500 6.500', me: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v3M12 19v3M2 12h3M19 12h3',
+  route: 'M6 19h.01M18 5h.01M6 16V9a3 3 0 0 1 6 0v6a3 3 0 0 0 6 0V8', board: 'M4 5h16v11H4ZM8 9h8M8 12h5M9 20h6', coach: 'M5 4h14a1 1 0 0 1 1 1v12H4V5a1 1 0 0 1 1-1ZM4 12h16M7.500 14.500h.01M16.500 14.500h.01M6 17v3M18 17v3', metro: 'M4 18 8 6l4 8 4-8 4 12M2.500 18h3M18.500 18h3',
+  find: 'M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13ZM15.500 15.500 20 20', money: 'M3 7h18v10H3ZM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5ZM6 12h.01M18 12h.01', plus: 'M12 5v14M5 12h14', swap: 'M8 4v15M4.500 15.500 8 19l3.500-3.500M16 20V5M12.500 8.500 16 5l3.500 3.500',
+  pass: 'M4 7h16v10H4ZM8 7v10M12 11h5M12 14h3',
+  repas: 'M7 3v7a2.5 2.5 0 0 1-5 0V3M4.500 3v18M20 21V3c-3 1-4.500 4-4.500 7.500V14H20', courses: 'M4 9h16l-1.500 11h-13ZM8.500 9 11 4M15.500 9 13 4', sorties: 'M4 20h16M5.500 20V10M10 20V10M14 20V10M18.500 20V10M3.500 10h17L12 4Z', divers: 'M4 4h8l8 8-8 8-8-8ZM8.500 8.500h.01',
+  close: 'M6 6l12 12M18 6 6 18',
+  home: 'M4 5h7v7H4ZM13 5h7v4h-7ZM13 11h7v8h-7ZM4 14h7v5H4Z',
+  leaf: 'M5 19c0-9 5-14 15-14 0 10-5 15-13 14M5 21c1-5 4-8 9-10',
+  bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4ZM10 21h4',
+};
+function icon(name, deg) {
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('class', 'i'); svg.setAttribute('aria-hidden', 'true');
+  path.setAttribute('d', ICONS[name] || ICONS.plan);
+  if (deg != null) svg.style.transform = `rotate(${deg}deg)`;
+  svg.append(path);
+  return svg;
+}
+// Une couleur par moyen de transport : elle change avec l'étape en cours.
+const TONES = [[/lyria|tgv|ice/i, '#C4231B'], [/eurostar/i, '#17296B'], [/sleeper/i, '#0F4A46'], [/scotrail/i, '#4B2E83'], [/lner|avanti/i, '#96183B']];
+const tone = (i) => (!i ? '#111111' : i.type === 'walk' ? '#0A5FCC' : i.type === 'hotel' ? '#8A4F0A' : i.type === 'train' ? TONES.find(([r]) => r.test(i.title))?.[1] || '#C4231B' : '#2A6A3C');
+const kind = (i) => (ICONS[i.type] ? i.type : 'plan');
+
+async function api(path, options = {}, t = tid) {
+  let res;
+  try { res = await fetch(`/api/${withTrip(path, t)}`, { ...options, headers: { 'X-App': '1', ...options.headers } }); }
+  catch { throw new Error('Pas de réseau'); }
+  if (!res.ok || !res.headers.get('X-App')) throw new Error((await res.json().catch(() => ({}))).error || `Erreur ${res.status}`);
+  return res.json();
+}
+const post = (path, data, method = 'POST', t = tid) => api(path, { method, body: JSON.stringify(data) }, t);
+
+// ---- temps
+const items = () => sorted(me.trip?.items || []);
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const today = () => iso(new Date());
+const good = (i) => { const d = live[i.id]; return d && !d.error && !d.unknown && !d.early && !d.nokey && !d.none ? d : null; };
+const depDelay = (i) => good(i)?.depDelay || 0;
+const arrDelay = (i) => { const d = good(i); return d ? d.arrDelay ?? d.depDelay ?? 0 : 0; };
+const startOf = (i) => +new Date(i.start) + depDelay(i) * MIN;
+const endOf = (i) => (i.stop ? +new Date(i.stop) + arrDelay(i) * MIN : i.start ? +new Date(i.start) + 60 * MIN : +new Date(`${plus(i.day, 1)}T00:00`));
+const days = () => dayList(items());
+const current = () => { const d = days(), t = today(); return d.includes(t) ? t : t < d[0] ? d[0] : d.at(-1); };
+const onDay = (d) => dayItems(items(), d);
+const nextItem = () => items().filter((i) => i.start && i.type !== 'hotel' && i.type !== 'note').sort((a, b) => new Date(a.start) - new Date(b.start)).find((i) => endOf(i) > Date.now());
+
+// ---- lieux
+// Où aller pour cette étape : la gare de départ, la gare du train suivant pour un transfert, ou l'adresse.
+function target(i) {
+  if (i.type === 'train') return i.path && Date.now() < startOf(i) ? { p: i.path[0], name: i.from } : null;
+  if (i.type === 'walk') {
+    const t = items().filter((x) => x.type === 'train' && x.path && new Date(x.start) > new Date(i.start)).sort((a, b) => new Date(a.start) - new Date(b.start))[0];
+    return t ? { p: t.path[0], name: t.from } : null;
+  }
+  const g = me.geo?.[i.id], address = addressOf(i), name = i.title.split(/,| \(/)[0];
+  return g?.lat ? { p: [g.lat, g.lon], name, address } : address ? { name, address } : null;
+}
+function near(t) {
+  if (!pos || !t?.p) return null;
+  const { km, deg } = vector(pos, t.p);
+  return km > 40 ? null : { here: km < 0.15, km, deg, walk: km < 2.5 ? Math.max(1, Math.round(km * 1300 / 78)) : null, dist: far(km), dir: dir(deg) };
+}
+const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
+const apple = () => (store('tp-plans') || (/iPhone|iPad|Mac/.test(navigator.userAgent) ? 'apple' : 'google')) === 'apple';
+function goUrl(t, mode = 'transit') {
+  const to = t.address || (t.p ? `${t.p[0]},${t.p[1]}` : t.name);
+  return apple() ? `https://maps.apple.com/?${new URLSearchParams({ daddr: to, dirflg: mode === 'walking' ? 'w' : 'r' })}` : `https://www.google.com/maps/dir/?${new URLSearchParams({ api: 1, destination: to, travelmode: mode })}`;
+}
+// Adresse d'un hôtel ou d'une étape : celle saisie, sinon celle du lien « Plan ».
+function addressOf(i) {
+  if (i.address) return i.address;
+  for (const [, u] of i.links || []) try { const q = new URL(u).searchParams.get('query'); if (q) return q; } catch {}
+  return null;
+}
+const goButton = (t, cls) => { const w = near(t)?.walk; return h('a', { class: `btn ${cls}`, href: goUrl(t, w ? 'walking' : 'transit'), target: '_blank', rel: 'noopener noreferrer' }, icon('out'), 'Y aller'); };
+// ---- ma position. L'iPhone coupe le suivi en arrière-plan sans prévenir : on le relance au retour, et si plus rien n'arrive depuis 20 s.
+let watch = null, asked = 0;
+const FAR = 90000;
+const fresh = () => pos && Date.now() - posAt < FAR;
+function gotPosition(p) {
+  const first = !pos;
+  pos = [p.coords.latitude, p.coords.longitude]; posAt = Date.now(); posError = false; speed = p.coords.speed >= 0 ? p.coords.speed : null;
+  carte.locate(pos);
+  document.dispatchEvent(new Event('position'));
+  if (first && tab === 'day' && !stack.length) render();
+  loadHere();
+  freshWay();
+}
+const noPosition = (e) => { posError = e.code === 1; };
+function askPosition() {
+  const geo = navigator.geolocation;
+  if (!geo) return;
+  asked = Date.now();
+  if (watch != null) geo.clearWatch(watch);
+  watch = geo.watchPosition(gotPosition, noPosition, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+  // Première réponse rapide, avant que le GPS ne soit précis.
+  geo.getCurrentPosition(gotPosition, noPosition, { enableHighAccuracy: false, maximumAge: 5000, timeout: 10000 });
+}
+setInterval(() => {
+  if (document.hidden || posError || !asked) return;
+  if (pos) carte.locate(pos, !fresh());
+  if (Date.now() - posAt > 20000 && Date.now() - asked > 20000) askPosition();
+}, 5000);
+
+// ---- feuilles et visionneuse (le geste retour ferme la dernière ouverte)
+const stack = [];
+function open(dlg, closed) {
+  if (dlg.open) return;
+  dlg.showModal(); dlg.focus({ preventScroll: true }); stack.push({ dlg, closed });
+  history.pushState({ n: stack.length }, '');
+}
+addEventListener('popstate', () => { const top = stack.pop(); if (top) { top.dlg.close(); top.closed?.(); } });
+const back = () => stack.length && history.back();
+for (const d of document.querySelectorAll('dialog')) {
+  d.addEventListener('cancel', (e) => { e.preventDefault(); back(); });
+  d.addEventListener('click', (e) => { if (e.target === d) back(); });
+  // Le focus va à la feuille elle-même : pas de cadre sur la croix à l'ouverture.
+  d.tabIndex = -1;
+  d.querySelector('.close').append(icon('close'));
+  d.querySelector('.close').onclick = back;
+}
+function sheet(title, ...body) {
+  delete $('#sbody').dataset.item;
+  if ($('#sbody .mapbox')) $('#map').append($('.mapbox'));
+  $('#stitle').textContent = title;
+  $('#sbody').replaceChildren(...body.flat(3).filter(Boolean));
+  open($('#sheet'), () => { if (tab === 'day' || tab === 'map') render(); });
+  $('#sheet').scrollTop = 0;
+}
+let lock = null, blobs = [];
+async function openDoc(doc) {
+  const body = $('#vbody');
+  $('#vtitle').textContent = doc.title;
+  const ride = me.trip?.items.find((i) => i.id === doc.item);
+  $('#vpass').replaceChildren(...(ride && needsPass(ride) ? [passLink('')] : []));
+  body.className = '';
+  body.replaceChildren();
+  open($('#viewer'), () => { body.replaceChildren(); blobs.forEach(URL.revokeObjectURL); blobs = []; lock?.release().catch(() => {}); });
+  navigator.wakeLock?.request('screen').then((l) => (lock = l)).catch(() => {});
+  try {
+    const images = doc.files.filter((f) => f.type.startsWith('image/')), out = [];
+    for (const f of images.length ? images : doc.files) {
+      const res = await fetch(f.url).catch(() => null);
+      if (!res?.ok) throw new Error('Ce fichier n’est pas encore sur ce téléphone.');
+      if (f.type === 'application/pdf') out.push(...(await renderPdf(await res.arrayBuffer())));
+      else { const u = URL.createObjectURL(await res.blob()); blobs.push(u); out.push(h('img', { src: u, alt: doc.title })); }
+    }
+    lens.reset(); body.replaceChildren(h('div', { class: 'pages' }, out)); lens.set(1);
+  } catch (e) { body.replaceChildren(h('p', { class: 'warn' }, e.message)); }
+}
+// Lecteur : le billet seul s'agrandit (pincer, ou toucher deux fois), l'interface ne bouge pas.
+const lens = (() => {
+  const box = $('#vbody');
+  let z = 1, pinch = null, tap = 0;
+  const base = () => Math.min(box.clientWidth, 900);
+  // Point du billet (à l'échelle 1) qui se trouve en x, y ; il reste sous les doigts pendant tout le geste.
+  const point = (x, y) => [(box.scrollLeft + x - (box.firstElementChild?.offsetLeft || 0)) / z, (box.scrollTop + y) / z];
+  function set(to, x = box.clientWidth / 2, y = box.clientHeight / 2, p = point(x, y)) {
+    const page = box.firstElementChild;
+    if (!page?.classList.contains('pages')) return;
+    z = Math.max(1, Math.min(6, to)); page.style.width = `${base() * z}px`;
+    box.scrollLeft = p[0] * z + page.offsetLeft - x; box.scrollTop = p[1] * z - y;
+  }
+  const mid = (t) => { const r = box.getBoundingClientRect(), a = t[0], b = t[1] || t[0]; return [(a.clientX + b.clientX) / 2 - r.left, (a.clientY + b.clientY) / 2 - r.top]; };
+  const gap = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  box.addEventListener('touchstart', (e) => { if (e.touches.length === 2) { e.preventDefault(); pinch = { d: gap(e.touches), z, p: point(...mid(e.touches)) }; tap = 0; } }, { passive: false });
+  box.addEventListener('touchmove', (e) => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    set((pinch.z * gap(e.touches)) / pinch.d, ...mid(e.touches), pinch.p);
+  }, { passive: false });
+  box.addEventListener('touchend', (e) => {
+    if (pinch) { if (e.touches.length < 2) pinch = null; return; }
+    if (e.changedTouches.length !== 1 || e.touches.length) return;
+    const t = e.changedTouches[0], now = Date.now();
+    if (now - tap.at < 300 && Math.hypot(t.clientX - tap.x, t.clientY - tap.y) < 30) { e.preventDefault(); set(z > 1.2 ? 1 : 2.8, ...mid([t])); tap = 0; } else tap = { at: now, x: t.clientX, y: t.clientY };
+  });
+  box.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); const r = box.getBoundingClientRect(); set(z * Math.exp(-e.deltaY / 200), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+  // Safari agrandit la page entière par ses propres gestes : bloqués dans le lecteur.
+  for (const g of ['gesturestart', 'gesturechange']) $('#viewer').addEventListener(g, (e) => e.preventDefault());
+  addEventListener('resize', () => set(z));
+  return { set, reset: () => { z = 1; }, get z() { return z; } };
+})();
+$('#vzoom').append(icon('plus'));
+$('#vzoom').onclick = () => lens.set(lens.z > 4 ? 1 : lens.z * 1.8);
+async function renderPdf(data) {
+  const pdfjs = await import('/vendor/pdf.min.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdf.worker.min.mjs';
+  const pdf = await pdfjs.getDocument({ data, isEvalSupported: false }).promise;
+  const pages = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const page = await pdf.getPage(n), viewport = page.getViewport({ scale: pdf.numPages > 4 ? 2.4 : 4 });
+    const canvas = h('canvas', { width: viewport.width, height: viewport.height });
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+    pages.push(canvas);
+  }
+  return pages;
+}
+
+// ---- jour
+const split = (i) => { const [a, ...b] = i.title.split(' · '); return b.length ? [b.join(' · '), a] : [a, null]; };
+const seatOf = (i) => i.seats?.[me.who];
+const docsFor = (i) => me.docs.filter((d) => d.item === i.id);
+const late = (n) => (n > 0 ? h('em', {}, `+${n}`) : null);
+const shift = (iso, n) => shiftTime(hm(iso), n);
+// Heure prévue ; en retard, elle est barrée et l'heure réelle ressort.
+const clock = (iso, n) => (n > 0 ? h('time', { class: 'late' }, h('s', {}, hm(iso)), h('em', {}, shift(iso, n))) : h('time', {}, hm(iso) || ''));
+const leg = (i, moving) => {
+  if (!i.from) return null;
+  const d = good(i), now = Date.now(), swaps = changesOf(i), end = swaps.length + 2, gap = zoneGap(i.start, i.stop), out = [];
+  const plate = (...q) => q.some(Boolean) && h('span', { class: 'quay' }, h('small', {}, 'Quai '), ...q.filter(Boolean).flatMap((x, n) => (n ? [h('small', {}, '→'), x] : [x])));
+  const put = (r, time, text, quay) => { for (const x of [time, text, quay]) if (x) { x.style.gridRow = r; out.push(x); } };
+  put(1, clock(i.start, depDelay(i)), h('span', {}, i.from, sectorOf(i) && !moving && h('small', { class: 'sector' }, `Voiture ${seatOf(i).coach} : secteur ${sectorOf(i)}`)), plate(d?.platform));
+  swaps.forEach((c, n) => {
+    put(n + 2, h('div', { class: 'two-t' }, h('time', {}, c.arr, late(c.late)), h('time', {}, c.dep, late(c.on))), h('span', { class: 'swap-at' }, h('b', {}, c.name), h('small', { class: c.off || c.min < 4 ? 'tight' : null }, c.off ? 'Train suivant supprimé' : c.min < 0 ? 'Correspondance menacée' : `Changement, ${c.min} min`), c.line && h('small', {}, c.line)), plate(c.out, c.quay));
+    const o = h('i', { class: 'node' }); o.style.gridRow = n + 2; out.push(o);
+  });
+  put(end, clock(i.stop, arrDelay(i)), h('span', { class: 'b' }, i.to, gap !== 0 && h('small', {}, `heure locale, ${gap < 0 ? '−' : '+'}${Math.abs(gap) / 60} h`)), plate(d?.arrPlatform));
+  // Le point avance d'un repère à l'autre, au rythme de chaque train.
+  const marks = [[startOf(i), startOf(i)], ...swaps.map((c) => [c.arrAt, c.stop]), [endOf(i), endOf(i)]], k = Math.max(0, marks.findLastIndex((m) => m[0] <= now)), next = marks[k + 1];
+  const f = !next ? 1 : Math.max(0, Math.min(1, (now - marks[k][1]) / (next[0] - marks[k][1] || 1))), dot = h('i');
+  dot.style.top = `${Math.min(100, (100 * (k + f)) / (marks.length - 1))}%`;
+  const rail = h('div', { class: 'rail' }, moving && dot); rail.style.gridRow = `1 / ${end + 1}`;
+  return h('div', { class: 'leg' }, rail, out);
+};
+const seatText = (s) => s && `Voiture\u00a0${s.coach} · ${s.room ? `Cabine\u00a0${s.room}` : `Place\u00a0${s.seat}`}`;
+// Sans billet à nous, le billet est le pass : le bouton ouvre l'app Interrail.
+const ticketButtons = (i) => !docsFor(i).length && APPS[i.app] ? [appLink(i.app)] : !docsFor(i).length && tid !== 'main' && !me.viewer && i.type === 'train' ? [h('button', { class: 'line', onclick: () => ticketWhere(i) }, icon('ticket'), 'Billet')] : !docsFor(i).length && needsPass(i) ? [passLink('primary', 'Billet', 'ticket')] : docsFor(i).map((d, n, all) => h('button', { class: 'primary', onclick: () => openDoc(d) }, icon('ticket'), all.length > 1 ? `Billet ${n + 1}` : 'Billet'));
+function deck(i) {
+  if (!i.plan || !seatOf(i)) return null;
+  const pal = me.who === 'owner' ? 'partner' : 'owner', mine = String(seatOf(i)?.seat || ''), other = String(i.seats?.[pal]?.seat || ''), f = formOf(i);
+  const letter = mine ? { [mine]: 'Toi', [other]: NAMES[pal] } : {}, a = facing(i, mine), b = facing(i, other);
+  // Retourner le plan comme la rame : les deux axes, sinon la gauche deviendrait la droite.
+  const rows = f?.flip ? [...i.plan.rows].reverse().map((r) => [...r].reverse()) : i.plan.rows;
+  const way = (x) => (x === 'avant') === (f.dir === 'right') ? '→' : '←', say = (x) => (x === 'avant' ? 'dans le sens de la marche' : 'dos à la marche');
+  return [h('div', { class: 'deck', role: 'img', 'aria-label': `Ta place ${mine}, à côté ${other}` },
+    rows.map((row) => h('div', { class: row.length ? 'deckrow' : 'aisle' }, row.map((c) => { const x = c && c !== 'T' && (c === mine ? a : c === other ? b : null); return h('i', { class: c === mine ? 'me' : c === other ? 'other' : c === 'T' ? 'table' : c ? null : 'gap' }, c === 'T' ? '' : c, letter[c] && c && h('small', {}, x ? `${letter[c]} ${way(x)}` : letter[c])); })))),
+    a && h('p', { class: 'ways' }, h('b', {}, `Tu es ${say(a)}`), b && a !== b && `, ${NAMES[pal]} ${say(b)}`, f.sure ? '.' : '. Sens habituel, à confirmer à bord.')];
+}
+// Bandeau de retard : combien, quelle heure maintenant, et ce qu'il reste pour la suite.
+function delayBar(i) {
+  const d = good(i), moving = Date.now() >= startOf(i), n = moving ? arrDelay(i) : depDelay(i);
+  if (!d || d.cancelled) return d?.cancelled ? h('div', { class: 'delay' }, h('b', {}, 'Supprimé'), h('span', {}, 'Cherche un autre train dans Trajets.')) : null;
+  if (n < 1) return h('p', { class: 'ontime' }, icon('ok'), 'À l’heure');
+  const iso = moving ? i.stop : i.start, next = items().find((x) => x.type === 'train' && x.start && new Date(x.start) > new Date(i.start));
+  const left = next && new Date(next.start) - new Date(i.stop) < 12 * 3600e3 ? startOf(next) - endOf(i) : null;
+  return h('div', { class: 'delay' }, h('b', {}, `+${n} min`), h('span', {}, `${moving ? 'Arrivée' : 'Départ'} à ${shift(iso, n)} au lieu de ${hm(iso)}`,
+    left != null && h('small', { class: left < 60 * MIN ? 'tight' : null }, left < 0 ? `${split(next)[1] || 'Train suivant'} : correspondance manquée` : `Il reste ${span(left)} avant ${split(next)[1] || 'le train suivant'}`)));
+}
+// Composition des rames connues, voiture de tête en premier. Sources : vagonWEB et LNER.
+// À l'aller le train roule vers la droite, au retour vers la gauche ; sans certitude sur le sens, aucune flèche.
+// Tête du train selon la direction, d'après les schémas officiels Lyria et Eurostar et vagonWEB (sous réserve d'exceptions).
+// head : première ou dernière voiture de la liste. L'aller roule vers la droite, le retour vers la gauche.
+const FORMS = [
+  [/lyria/i, { cars: ['11', '12', '13', '14', '15', '16', '17', '18'], first: 3, bar: ['14'], decks: 2 }, [[/→ paris/i, 'first', 'right'], [/paris →/i, 'last', 'left']]],
+  [/eurostar/i, { cars: Array.from({ length: 16 }, (_, n) => String(n + 1)), firsts: ['1', '2', '3', '14', '15', '16'], bar: ['8', '9'] }, [[/→ (londres|london)/i, 'first', 'right'], [/→ paris/i, 'last', 'left']]],
+  [/lner/i, { cars: ['M', 'L', 'K', 'J', 'H', 'G', 'C', 'B', 'A'], first: 3 }, [[/→ (londres|london)/i, 'first', 'left']]],
+];
+// Composition réelle du jour quand elle est publiée (réseau suisse et trains communs), sinon la composition habituelle.
+const rames = {};
+const realCars = (i, n = 0) => rames[i.id]?.list.find((x) => x.leg === n)?.cars;
+async function loadRame(i) {
+  const soon = new Date(i.start) - Date.now();
+  if (!navigator.onLine || soon > 10 * 3600e3 || endOf(i) < Date.now() || !(i.live?.type === 'ch' || i.legs?.some((l) => l.ch)) || rames[i.id]?.at > Date.now() - (realCars(i) ? 15 : 2) * MIN) return false;
+  try { rames[i.id] = { at: Date.now(), list: await api(`rame/${i.id}`) }; return rames[i.id].list.some((x) => x.cars); } catch { return false; }
+}
+const sectorOf = (i) => realCars(i)?.find((c) => c.n && c.n === String(seatOf(i)?.coach))?.s;
+const formOf0 = (i) => { const x = FORMS.find(([r]) => r.test(i.title)), way = x?.[2].find(([r]) => r.test(i.title)); return x && { ...x[1], head: way?.[1], dir: way?.[2], flip: !!way && (way[1] === 'first') === (way[2] === 'right') }; };
+function formOf(i) {
+  const f = formOf0(i), real = realCars(i)?.filter((c) => c.n).map((c) => c.n);
+  if (!f || !real || !f.cars.includes(real[0])) return f;
+  const head = f.cars.indexOf(real[0]) < f.cars.length / 2 ? 'first' : 'last', dir = f.dir || 'right';
+  return { ...f, head, dir, flip: (head === 'first') === (dir === 'right'), sure: true };
+}
+// Un siège face à une tablette regarde vers elle : dans le sens de la marche ou non. null si on ne sait pas.
+function facing(i, seat) {
+  const f = formOf(i), row = i.plan?.rows.find((r) => r.includes(String(seat)));
+  if (!f?.head || !row || !seat) return null;
+  const n = row.indexOf(String(seat)), right = row[n + 1] === 'T', left = row[n - 1] === 'T';
+  return right === left ? null : right === (f.head === 'last') ? 'avant' : 'arrière';
+}
+// Rame du jour : voitures dans l'ordre, classes, et lettre du secteur de quai où chacune s'arrête.
+function rame(i, n = 0) {
+  const cars = realCars(i, n), mine = !n && String(seatOf(i)?.coach || '');
+  if (!cars) return null;
+  const right = (formOf0(i)?.dir || 'right') === 'right', list = right ? [...cars].reverse() : cars, decks = formOf0(i)?.decks === 2, low = decks && /basse/i.test(i.plan?.title || '');
+  const groups = list.reduce((g, c) => { if (g.at(-1)?.s === c.s) g.at(-1).k += c.t === 'locomotive' ? 0.45 : 1; else g.push({ s: c.s, k: c.t === 'locomotive' ? 0.45 : 1 }); return g; }, []);
+  return h('div', { class: 'consist names real' }, h('p', { class: right ? 'right' : 'left' }, right ? 'Sens de la marche →' : '← Sens de la marche'),
+    h('div', { class: 'cars' }, list.map((c) => h('span', { class: [mine && c.n === mine && 'mine', mine && c.n === mine && low && 'low', decks && c.t !== 'locomotive' && 'two', c.c.includes(1) && 'one', c.t === 'restaurant' && 'bar-car', c.t === 'locomotive' && 'loco', c.x && 'shut'].filter(Boolean).join(' ') }, h('i'), h('small', {}, c.n || (c.t === 'restaurant' ? 'Bar' : '\u00a0'))))),
+    groups.some((g) => g.s) && h('div', { class: 'sectors' }, groups.map((g) => { const x = h('b', { class: g.s && g.s === (mine && sectorOf(i)) ? 'on' : null }, g.s || ''); x.style.flex = g.k; return x; })),
+    h('p', { class: 'day' }, mine && sectorOf(i) ? h('b', {}, `Voiture ${mine} : secteur ${sectorOf(i)}. `) : '', 'Composition du jour.'));
+}
+function consist(i) {
+  const real = rame(i);
+  if (real) return real;
+  const s = seatOf(i), f = formOf(i);
+  if (!s || !f?.cars.includes(s.coach)) return null;
+  const low = f.decks === 2 && /basse/i.test(i.plan?.title || '');
+  const cars = f.cars.map((c, n) => h('span', { class: [c === s.coach && 'mine', f.decks === 2 && 'two', c === s.coach && low && 'low', (f.firsts ? f.firsts.includes(c) : n < f.first) && 'one', f.bar?.includes(c) && 'bar-car'].filter(Boolean).join(' ') }, h('i'), h('small', {}, c)));
+  return h('div', { class: 'consist names', role: 'img', 'aria-label': `Voiture ${s.coach}, ${f.cars.indexOf(s.coach) + 1}e sur ${f.cars.length}` },
+    f.dir && h('p', { class: f.dir }, f.dir === 'right' ? 'Sens de la marche →' : '← Sens de la marche'),
+    h('div', { class: 'cars' }, f.flip ? cars.reverse() : cars));
+}
+const floor = (i) => (/basse/i.test(i.plan?.title || '') ? 'En bas' : /haute/i.test(i.plan?.title || '') ? 'En haut' : null);
+// Compte à rebours : le chiffre d'abord, à la seconde dans les dix dernières minutes.
+function countdown(i) {
+  const now = Date.now(), train = i.type === 'train', moving = now >= startOf(i), swap = moving && train && changesOf(i).find((c) => c.stop > now), off = swap && swap.arrAt <= now;
+  const ms = (swap ? (off ? swap.stop : swap.arrAt) : moving ? endOf(i) : startOf(i)) - now;
+  if (good(i)?.cancelled) return ['Supprimé', ''];
+  const big = ms > 0 && ms < MIN ? '1 min' : span(ms);
+  return [big, swap ? (off ? `pour changer à ${swap.name}${swap.quay ? `, quai ${swap.quay}` : ''}` : `avant de changer à ${swap.name}`) : train ? (moving ? 'avant l’arrivée' : 'avant le départ') : moving ? 'devant toi' : 'avant de commencer'];
+}
+// ---- météo
+const SKY = [[/thunder/, 'storm', 'orage'], [/sleet/, 'snow', 'neige fondue'], [/snow/, 'snow', 'neige'], [/rain/, 'rain', 'pluie'], [/fog/, 'fog', 'brouillard'], [/^cloudy/, 'cloud', 'couvert'], [/partly/, 'part', 'nuageux'], [/clear|fair/, 'sun', 'dégagé']];
+const sky = (code) => SKY.find(([r]) => r.test(code || '')) || [null, 'cloud', ''];
+// Le temps qu'il fait là où je suis, pour aujourd'hui. Rafraîchi toutes les 30 min, ou 10 min si j'ai bougé.
+let here = null;
+async function loadHere() {
+  if (!pos || !navigator.onLine || document.hidden) return;
+  const k = pos.map((x) => x.toFixed(1)).join(), age = Date.now() - (here?.at || 0);
+  if (here?.busy || age < 10 * MIN || (here?.k === k && age < 30 * MIN)) return;
+  here = { ...here, busy: true };
+  try { here = { k, at: Date.now(), w: await api(`sky?at=${k}`) }; if (tab === 'day' && !stack.length) render(); } catch { here = { ...here, busy: false, at: Date.now() - 25 * MIN }; }
+}
+const hereNow = () => here?.w && Date.now() - here.at < 2 * 3600e3 && here.w;
+const forecast = (p, d) => me.meteo?.[spot(p)]?.days?.[d];
+function weatherBar(d) {
+  const list = weatherPlaces(items(), me.geo, d).map((x) => ({ ...x, w: forecast(x.p, d) })).filter((x) => x.w);
+  const now = d === today() && hereNow(), hour = now?.next && new Date(now.next) > Date.now() ? new Intl.DateTimeFormat('fr-CH', { hour: 'numeric' }).format(new Date(now.next)).replace(/\D.*/, '') : null;
+  return (list.length > 0 || now) && h('ul', { class: 'meteo' }, now && h('li', { 'aria-label': `Ici, ${sky(now.sky)[2]}, ${now.t} degrés` }, icon(sky(now.sky)[1]), h('div', {}, h('b', {}, `${now.t}°`), h('span', {}, 'Ici'), (hour || now.wind >= 50) && h('span', { class: now.wind >= 50 ? 'warn' : null }, now.wind >= 50 ? `vent ${now.wind} km/h` : `${/snow|sleet/.test(now.sky) ? 'neige' : 'pluie'} vers ${hour} h`))), list.map(({ name, w }) => h('li', { 'aria-label': `${name}, ${sky(w.sky)[2]}, ${w.min} à ${w.max} degrés` }, icon(sky(w.sky)[1]),
+    h('div', {}, h('b', {}, `${w.max}°`, h('small', {}, ` ${w.min}°`)), h('span', {}, name), (w.rain >= 0.5 || w.wind >= 50) && h('span', { class: w.wind >= 50 ? 'warn' : null }, [w.rain >= 0.5 && `${w.rain >= 10 ? Math.round(w.rain) : String(w.rain).replace('.', COMMA)} mm`, w.wind >= 50 && `vent ${w.wind} km/h`].filter(Boolean).join(', '))))));
+}
+
+// ---- pass Interrail. Pas d'accès public à l'app : on l'ouvre, et on rappelle de créer le ticket du jour.
+const passUrl = () => (/Android/.test(navigator.userAgent) ? 'intent://#Intent;package=org.eurail.railplanner;end' : store('tp-pass') === 'raccourci' ? 'shortcuts://run-shortcut?name=Interrail' : 'https://apps.apple.com/app/id579547877');
+// iPhone : l'app n'a pas de lien direct. Au premier appui, on propose le raccourci qui l'ouvre sans passer par l'App Store.
+const passProps = () => ({ href: passUrl(), ...(passUrl().startsWith('https') ? { target: '_blank', rel: 'noopener noreferrer' } : {}), onclick: (e) => { if (/iPhone|iPad/.test(navigator.userAgent) && !store('tp-pass')) { e.preventDefault(); passSetting(); } } });
+const passLink = (cls, label = 'Pass', pic = 'pass') => h('a', { class: `btn ${cls}`, ...passProps() }, icon(pic), label);
+const needsPass = (i) => i.type === 'train' && !me.viewer && !APPS[i.app] && items().some((x) => (x.info || []).some((t) => /\bpass\b/i.test(t)));
+function passRow(d) {
+  const key = `tp-ticket-${me.who}-${d}`, on = items().some((i) => i.day === d && needsPass(i));
+  if (!on || d < today() || d > plus(today(), 1) || store(key)) return null;
+  return h('div', { class: 'ask pass' }, icon('pass'), h('a', passProps(), `Crée ton ticket Interrail du ${Number(d.slice(8))}.${d.slice(5, 7)}`), h('button', { onclick: () => { store(key, '1'); render(); } }, 'Fait'));
+}
+
+// ---- chemin d'un transfert, dessiné dans l'étape
+let live_way = null, asking = 0;
+function wayOf(i) {
+  const t = target(i), base = me.tracks?.[i.id];
+  if (live_way?.id === i.id) return live_way;
+  return base?.line ? { ...base, from: null } : t?.p ? { line: null } : null;
+}
+// Depuis ma position : recalculé si j'ai bougé de plus de 120 m, au plus une fois par minute.
+async function freshWay() {
+  const t = top && top.type !== 'train' && target(top);
+  if (!t?.p || !pos || !navigator.onLine || Date.now() - asking < MIN) return;
+  const { km } = vector(pos, t.p);
+  if (km > 3 || km < 0.08 || (live_way?.id === top.id && vector(pos, live_way.from).km < 0.12)) return;
+  asking = Date.now();
+  const id = top.id, from = pos;
+  try { const w = await api(`way?${new URLSearchParams({ from: from.map((x) => x.toFixed(5)).join(), to: t.p.map((x) => x.toFixed(5)).join() })}`); if (w) { live_way = { ...w, id, from, legs: [{ mode: 'walk', min: w.min }] }; if (tab === 'day' && !stack.length) render(); } } catch {}
+}
+function miniMap(i, w, t) {
+  if (!w?.line || !t?.p) return null;
+  const host = h('button', { class: 'mini', 'aria-label': 'Ouvrir la carte', onclick: () => { focus = [...w.line, ...(pos && vector(pos, t.p).km < 40 ? [pos] : [])]; go('map'); } });
+  const line = Object.assign([...w.line], { walk: !w.legs || w.legs.every((l) => l.mode === 'walk') });
+  queueMicrotask(() => { if (!host.isConnected) return; carte.mount(host, false); carte.show({ lines: [line], calls: [], stops: [[...t.p, t.name]], me: pos, focus: [...w.line, ...(w.from ? [w.from] : [])], tight: true }, true).catch(() => host.remove()); });
+  return host;
+}
+const chain = (legs) => legs?.some((l) => l.mode !== 'walk') && h('p', { class: 'chain' }, legs.map((l) => h('span', { class: l.mode }, modeIcon(l.mode), l.mode === 'walk' ? `${l.min}` : l.line || MODE[l.mode])));
+
+function hero(i) {
+  const t = target(i), [route, svc] = split(i), train = i.type === 'train', moving = Date.now() >= startOf(i), away = near(t), s = seatOf(i);
+  const [big, small] = countdown(i), w = train ? null : wayOf(i);
+  const acts = [ticketButtons(i), needsPass(i) && docsFor(i).length > 0 && passLink('line'), t && ((away && !docsFor(i).length) || !train) && goButton(t, docsFor(i).length || needsPass(i) ? 'line' : 'primary'),
+    t?.p && !train && !w?.line && h('button', { class: 'line', onclick: () => { focus = [t.p, ...(away ? [pos] : [])]; go('map'); } }, icon('map'), 'Carte')].flat().filter(Boolean);
+  // Toute la carte ouvre le détail, sauf ses boutons et la petite carte.
+  return h('article', { class: 'hero card', onclick: (e) => { if (!e.target.closest('button, a, .mini')) details(i); } },
+    h('p', { class: 'tag' }, train ? moving ? 'À bord' : 'Prochain train' : i.type === 'hotel' ? 'Ce soir' : moving ? 'Maintenant' : 'Prochaine étape'),
+    h('div', { class: 'hbar' }, icon(kind(i)), h('h2', {}, svc || (train ? route : i.type === 'hotel' ? 'Hôtel' : i.type === 'walk' ? 'Correspondance' : 'Étape')), h('button', { class: 'dots', 'aria-label': 'Détails', onclick: () => details(i) }, icon('more'))),
+    train ? h('p', { class: 'count' }, h('b', { id: 'tick' }, big), h('span', {}, small)) : h('p', { class: 'route' }, route),
+    train && delayBar(i),
+    train && leg(i, moving),
+    !train && !away && i.type !== 'hotel' && h('p', { class: 'say' }, h('span', { id: 'tick' }, big), ` ${small}`),
+    away && !away.here && h('div', { class: 'way' }, icon('arrow', away.deg), h('p', {}, h('b', {}, w?.from ? far(w.dist / 1000) : away.dist), h('span', {}, w?.from ? `${w.min} min à pied` : `${away.dir}${away.walk ? ` · ${away.walk} min à pied` : ''}`))),
+    !train && w && h('div', {}, w.legs && !w.from && h('p', { class: 'say' }, `${w.min} min${w.legs.every((l) => l.mode === 'walk') ? ' à pied' : ''}`), !w.from && chain(w.legs), miniMap(i, w, t)),
+    away?.here && h('p', { class: 'say' }, 'Tu y es.'),
+    s && h('button', { class: 'seat', onclick: () => details(i) }, h('span', {}, h('small', {}, 'Voiture'), s.coach), h('span', {}, h('small', {}, s.room ? 'Cabine' : 'Place'), s.room || s.seat), floor(i) && h('span', { class: 'deckname' }, h('small', {}, 'Étage'), floor(i)), icon('next')),
+    !train && i.info?.[0] && h('p', { class: 'say' }, i.info[0]),
+    i.warn && h('p', { class: 'alert' }, i.warn),
+    acts.length > 0 && h('div', { class: 'acts' }, acts));
+}
+const badge = (i) => { const b = h('span', { class: 'badge' }, icon(kind(i))); b.style.background = tone(i); return b; };
+function row(i, d) {
+  const s = seatOf(i), [route, svc] = split(i), night = i.type === 'hotel' && i.day < d;
+  const sub = i.type === 'train' ? [svc, seatText(s)].filter(Boolean).join(' · ') : i.info?.[0];
+  const time = i.type === 'hotel' ? (night ? '' : hm(i.start)) : i.day < d ? hm(i.stop) : hm(i.start);
+  return h('li', { class: endOf(i) < Date.now() ? 'done' : null }, h('button', { class: 'row', onclick: () => details(i) },
+    badge(i), h('span', { class: 'txt' }, h('b', {}, night ? i.title.split(' (')[0] : route), sub && h('small', {}, sub), i.warn && h('small', { class: 'warn' }, i.warn)), i.type === 'hotel' || !time ? h('time', {}, time || '') : i.day < d ? clock(i.stop, arrDelay(i)) : clock(i.start, depDelay(i))),
+    i.type !== 'train' && i.type !== 'walk' && addressOf(i) && h('a', { class: 'btn dots', 'aria-label': `Y aller : ${i.title}`, href: goUrl(target(i) || { address: addressOf(i) }), target: '_blank', rel: 'noopener noreferrer' }, icon('out')));
+}
+// Carte dans une fiche : lignes déjà connues, ou tracé demandé à l'ouverture.
+function sheetMap(track, load) {
+  if (!track?.line && !load) return null;
+  const host = h('div', { class: 'mini big' });
+  const draw = (lines) => { if (!host.isConnected || !lines.length) return host.remove(); carte.mount(host, true); const all = lines.flat(); return carte.show({ lines, calls: [], stops: [[...all[0], ''], [...all.at(-1), '']], me: pos, focus: all, tight: true }, true); };
+  setTimeout(async () => { try { await draw(load ? await load() : [Object.assign([...track.line], { walk: track.legs?.every((l) => l.mode === 'walk') })]); } catch { host.remove(); } }, 0);
+  return host;
+}
+// ---- changements d'un trajet en plusieurs trains
+const lineName = (l) => [l.line || l.operator, l.headsign && `vers ${l.headsign}`].filter(Boolean).join(' ');
+const changesOf = (i) => { const r = (i.legs || []).filter((l) => l.mode !== 'walk'), v = good(i)?.legs || []; return r.slice(1).map((l, n) => ({ late: v[n]?.arr, on: legLate(r, n + 1, v[n + 1]?.dep), off: !!v[n + 1]?.cancelled, name: l.from, at: l.a, arr: hm(r[n].stop), dep: hm(l.start), min: Math.round((new Date(l.start) - new Date(r[n].stop)) / MIN) + legLate(r, n + 1, v[n + 1]?.dep) - (v[n]?.arr || 0), out: v[n]?.arrPlatform || r[n].arrPlatform, quay: v[n + 1]?.platform || l.platform, line: lineName(l), arrAt: +new Date(r[n].stop), stop: +new Date(l.start) })); };
+const changeText = (c, quay = c.quay) => [c.out && quay ? `Quai ${c.out} → quai ${quay}` : quay && `Quai ${quay}`, `${c.min} min`].filter(Boolean).join(' · ');
+// ---- où en est le train : carte et arrêts, à l'heure prévue corrigée du retard connu
+const rideOf = (i) => {
+  const t = me.tracks?.[i.id];
+  if (i.type !== 'train' || !(t?.line?.length > 1) || !i.stop) return null;
+  // À un changement : arrivée du premier train, puis départ du second, au même endroit.
+  const swaps = changesOf(i), calls = (t.calls || []).filter((k) => !swaps.some((c) => c.name === k[0]));
+  for (const c of swaps) { const k = calls.findIndex((x) => x[3] > c.arr); calls.splice(k < 0 ? calls.length : k, 0, [c.name, ...c.at, c.arr], [c.name, ...c.at, c.stop < c.arrAt ? c.arr : c.dep]); }
+  return timeline(i, { ...t, calls }, depDelay(i), arrDelay(i));
+};
+const trainAt = (i, now = Date.now()) => { const r = rideOf(i); return r && now >= startOf(i) && now <= endOf(i) ? pointAt(me.tracks[i.id].line, r.cum, kmAt(r.marks, now)) : null; };
+function rideView(i) {
+  if (!rideOf(i)) return null;
+  const line = me.tracks[i.id].line, host = h('div', { class: 'mini big' }), say = h('div', { class: 'where', 'aria-live': 'polite' }), list = h('ol', { class: 'ride' });
+  let extra = {}, timer, all = false;
+  const changes = changesOf(i), rides = (i.legs || []).filter((l) => l.mode !== 'walk');
+  const paint = () => {
+    const ride = rideOf(i), { stops: all_, marks, cum } = ride, runs = fastRuns(ride, me.tracks[i.id].fast), stops = all_.filter((s, k) => !k || s.name !== all_[k - 1].name), now = Date.now(), moving = now >= startOf(i) && now < endOf(i);
+    // Le GPS prime s'il est récent et colle à la voie ; sinon, l'horaire.
+    const gps = moving && fresh() ? project(line, cum, pos) : null, sure = gps?.off < 1;
+    const plan = kmAt(marks, now), km = !moving ? (now < startOf(i) ? -1 : Infinity) : sure ? gps.km : plan;
+    const n = stops.findIndex((s, k) => k > 0 && s.km > km + 0.3), next = stops[n < 0 ? stops.length - 1 : n], drift = sure ? Math.round((now - timeAt(marks, km)) / MIN) : 0;
+    const eta = next.at + Math.max(0, drift) * MIN;
+    say.hidden = !moving;
+    if (moving) say.replaceChildren(h('small', {}, next === stops.at(-1) ? 'Arrivée' : changes.some((c) => c.name === next.name) ? 'Changement' : 'Prochain arrêt'), h('b', {}, next.name), h('span', {}, eta - now < MIN ? 'maintenant' : `dans ${span(eta - now)}`, Math.max(0, drift) + arrDelay(i) > 0 && h('em', {}, `${Math.max(0, drift) + arrDelay(i)} min de retard`)));
+    // Vitesse : celle du GPS quand il la donne ; sinon, seulement la ligne sur laquelle on roule.
+    const run = moving && runs.find((f) => km >= f.a && km < f.b), kmh = sure && speed != null ? Math.round(speed * 3.6) : null;
+    if (run || kmh > 20) say.append(h('span', { class: run ? 'fast' : null }, run && 'Ligne à grande vitesse', kmh > 20 ? h('b', {}, `${kmh} km/h`) : h('small', {}, `max. ${run.v} km/h`)));
+    const past = moving && !all ? stops.indexOf(next) - 1 : 0;
+    const rows = stops.map((s, k) => {
+      const x = extra[s.name] || {}, change = changes.find((c) => c.name === s.name);
+      return { km: s.km, k, el: h('li', { class: [s.km <= km + 0.3 && 'gone', moving && s === next && 'next'].filter(Boolean).join(' ') || null }, h('time', {}, change ? change.arr : s.time, late(x.delay ?? (k ? arrDelay(i) : depDelay(i))), change ? h('b', {}, change.dep) : s.dep && h('small', {}, s.dep)), h('span', {}, s.name.replace(/ \(\d.*/, ''), change && h('small', { class: 'swapq' }, changeText(change, x.platform || change.quay)), (change || (!k && rides.length > 1)) && h('small', {}, change ? change.line : lineName(rides[0]))), !change && x.platform && h('small', {}, `quai ${x.platform}`)) };
+    });
+    // L'entrée sur une ligne à grande vitesse est une étape comme une autre, sans arrêt.
+    for (const f of runs) { const at = rows.findLastIndex((x) => x.km <= f.a + 0.3); rows.splice(at + 1, 0, { km: f.a, k: rows[at].k, el: h('li', { class: f.a <= km ? 'lgv gone' : 'lgv' }, h('time', {}, timeThere(i, line, pointAt(line, cum, f.a), f.from)), h('span', {}, 'Grande vitesse'), h('small', {}, `${f.v} km/h`)) }); }
+    if (moving) { const at = Math.max(0, Math.min(rows.length - 2, rows.findLastIndex((x) => x.km <= km))), m = h('i', {}), span_ = rows[at + 1].km - rows[at].km; m.style.top = `${Math.round(100 * Math.min(1, Math.max(0, (km - rows[at].km) / (span_ || 1))))}%`; rows[at].el.append(m); }
+    // Long trajet : les arrêts passés se replient, sauf le dernier.
+    list.replaceChildren(...[past > 2 && h('li', { class: 'fold' }, h('button', { onclick: () => { all = true; paint(); } }, `${past} arrêts passés`)), ...rows.filter((x) => past <= 2 || x.k >= past).map((x) => x.el)].filter(Boolean));
+    carte.train(moving ? pointAt(line, cum, km) : null);
+    return { moving, at: moving ? pointAt(line, cum, km) : null };
+  };
+  const first = paint();
+  setTimeout(async () => {
+    if (!host.isConnected) return;
+    carte.mount(host, true);
+    // En route sur un long trajet : cadrer autour du train, pas sur toute la ligne.
+    const close = first.at && kms(line).at(-1) > 80 ? line.filter((p) => vector(p, first.at).km < 30) : [];
+    try { await carte.show({ lines: [line], calls: me.tracks[i.id].calls || [], stops: [[...line[0].slice(0, 2), i.from], [...line.at(-1).slice(0, 2), i.to.replace(/ \(\d.*/, '')]], train: first.at, me: pos, focus: close.length > 1 ? [...close, first.at] : line, tight: true }, true); } catch { host.remove(); }
+    try { const { rows } = await api(`stops/${i.id}`); extra = Object.fromEntries(rows.map((r) => [r.name, r])); if (host.isConnected || list.isConnected) paint(); } catch {}
+  }, 0);
+  const move = () => { if (list.isConnected) paint(); else document.removeEventListener('position', move); };
+  document.addEventListener('position', move);
+  timer = setInterval(() => { if (!list.isConnected) return clearInterval(timer); if (!document.hidden) paint(); }, 5000);
+  return { say, map: host, list, moving: first.moving };
+}
+// ---- CO2
+const kg = (n) => (n < 10 ? n.toFixed(1).replace('.', COMMA) : String(Math.round(n)));
+function carbonSheet() {
+  const list = items().map((i) => [i, carbon(i, me.tracks?.[i.id])]).filter(([, c]) => c), sum = (l, k) => l.reduce((n, [, c]) => n + (c[k] || 0), 0);
+  const long = list.filter(([, c]) => c.plane), train = sum(list, 'train'), a = sum(long, 'train'), b = sum(long, 'plane'), done = long.filter(([i]) => endOf(i) < Date.now()), saved = sum(done, 'plane') - sum(done, 'train');
+  const bar = (n, max, color) => { const x = h('i', {}); x.style.width = `${Math.max(1, (100 * n) / max)}%`; x.style.background = color; return x; };
+  const line = (label, n, max, color, pic) => { const g = h('span', { class: 'badge' }, icon(pic)); g.style.background = color; return h('li', {}, g, h('div', {}, h('p', {}, h('b', {}, label), h('span', {}, `${kg(n)} kg`)), bar(n, max, color))); };
+  const top_ = Math.max(...list.map(([, c]) => c.train));
+  sheet('CO₂ du voyage', h('p', { class: 'eco' }, h('b', {}, `${kg(train)} kg`), h('span', {}, `par personne, ${Math.round(sum(list, 'km')).toLocaleString('fr-CH')} km en train`)),
+    b > 0 && [h('ul', { class: 'split' }, line('En train', a, b, '#1E5B45', 'leaf'), line('En avion', b, b, '#C4231B', 'out')), h('p', { class: 'note' }, `Sur les ${long.length} trajets de plus de 300 km.${saved >= 1 ? ` Déjà ${kg(saved)} kg évités.` : ''}`)],
+    h('ul', { class: 'legs-eco' }, list.map(([i, c]) => h('li', {}, h('span', {}, split(i)[0]), h('b', {}, `${kg(c.train)} kg`), bar(c.train, top_, '#1E5B45')))),
+    h('p', { class: 'note small' }, 'Ordre de grandeur. Facteurs : SNCF Voyageurs, ADEME, gouvernement britannique 2026. Un train de nuit ou diesel émet plus que la moyenne utilisée.'));
+}
+const act = (name, label, props) => h(props.href ? 'a' : 'button', props, icon(name), h('span', {}, label), icon(props.href ? 'out' : 'next'));
+const copyRow = (label, value) => {
+  const ic = icon('copy'), b = h('button', { onclick: () => navigator.clipboard.writeText(value).then(() => ic.replaceWith(icon('ok'))).catch(() => {}) }, h('small', { class: 'lab' }, label), h('span', { class: 'val' }, value), ic);
+  return b;
+};
+function details(i) {
+  const [route, svc] = split(i), t = target(i);
+  const known = i.live && i.live.type !== 'es' && i.live.type !== 'ti';
+  const links = (i.links || []).filter(([l]) => !(t && /^(Itinéraire|Plan)$/.test(l)) && !/^(Tableau|La rame)/.test(l));
+  setTimeout(() => { $('#sbody').dataset.item = i.id; });
+  loadRame(i).then((ok) => { if (ok && $('#sheet').open && $('#sbody').dataset.item === i.id) details(i); });
+  const ride = rideView(i), eco = carbon(i, me.tracks?.[i.id]);
+  sheet(svc ? `${svc} · ${route}` : route,
+    ride?.moving ? [ride.say, ride.map, ride.list] : leg(i, Date.now() >= startOf(i)), seatOf(i) && h('p', { class: 'seatline' }, seatText(seatOf(i)), floor(i) && ` · ${floor(i)}`), consist(i), deck(i),
+    i.type === 'walk' && sheetMap(me.tracks?.[i.id]), i.type === 'walk' && chain(me.tracks?.[i.id]?.legs),
+    i.warn && h('p', { class: 'warn said' }, i.warn),
+    i.info?.length > 0 && h('ul', { class: 'list' }, i.info.map((x) => h('li', {}, x))),
+    h('div', { class: 'acts' }, ticketButtons(i), t && goButton(t, 'line')),
+    ride && !ride.moving && [ride.map, ride.list],
+    h('div', { class: 'menu' },
+      i.type !== 'train' && addressOf(i) && act('plan', addressOf(i), { href: goUrl({ address: addressOf(i) }), target: '_blank', rel: 'noopener noreferrer' }),
+      t?.p && act('find', 'Trajet jusqu’ici', { onclick: () => { search.to = { name: t.name, lat: t.p[0], lon: t.p[1] }; search.from = null; back(); go('go'); find(); } }),
+      i.legs && i.legs.length > 1 && act('route', 'Correspondances', { onclick: () => sheet('Correspondances', legsView(i.legs)) }),
+      i.book && act('ticket', i.book.url ? `Gérer sur ${i.book.name}` : `Réservation ${i.book.name}`, { onclick: () => booking(i) }),
+      known && act('board', `Départs à ${i.live.type === 'ch' ? i.live.from.split(' ')[0] : i.from}`, { onclick: () => board(i) }),
+      eco && h('button', { onclick: carbonSheet }, icon('leaf'), h('span', {}, 'CO₂'), h('small', {}, `${kg(eco.train)} kg${eco.plane ? `, avion ${kg(eco.plane)} kg` : ''}`)),
+      known && !ride && act('route', 'Arrêts du train', { onclick: () => stops(i) }),
+      i.live?.type === 'uk' && act('map', 'Trains et signaux en direct', { href: 'https://traksy.uk/live', target: '_blank', rel: 'noopener noreferrer' }),
+      links.map(([label, url]) => act(url.startsWith('tel:') ? 'bell' : 'plan', label, { href: url, target: '_blank', rel: 'noopener noreferrer' })),
+      !me.viewer && i.type === 'train' && resRows(i),
+      !me.viewer && (docsFor(i).length > 0 || i.type !== 'train' || tid === 'main' || APPS[i.app]) && act('ticket', docsFor(i).length ? 'Ajouter un billet' : 'Billet', { onclick: () => ticketWhere(i) }),
+      !me.viewer && i.type === 'train' && i.custom && !i.legs?.length && act('coach', 'Voiture et place', { onclick: () => seatForm(i) }),
+      !me.viewer && h('button', { class: 'danger', onclick: () => confirm(`Retirer « ${i.title} » ?`) && saveTrip({ ...me.trip, items: me.trip.items.filter((x) => x.id !== i.id) }) }, 'Retirer cette étape')));
+}
+// Les codes à recopier sont affichés à côté du lien : la page de l'opérateur ne permet pas de les pré-remplir.
+function booking(i) {
+  const v = (x) => (typeof x === 'object' ? x[me.who] : x);
+  sheet(i.book.name, h('div', { class: 'menu' }, i.book.fields.map(([label, x]) => copyRow(label, v(x)))),
+    i.book.url && h('div', { class: 'acts' }, h('a', { class: 'btn primary', href: i.book.url, target: '_blank', rel: 'noopener noreferrer' }, icon('out'), `Ouvrir ${i.book.name}`)));
+}
+const wait = (title) => { const box = h('div', {}, h('p', { class: 'said', role: 'status' }, 'Chargement…')); sheet(title, box); return (...x) => box.replaceChildren(...x.flat(3).filter(Boolean)); };
+async function board(i) {
+  const show = wait(`Départs · ${i.from}`);
+  try {
+    const { rows } = await api(`board/${i.id}`);
+    show(rows.length ? h('ul', { class: 'board' }, rows.map((r) => h('li', { class: r.time === hm(i.start) && r.to.includes(i.to.split(/[ (]/)[0]) ? 'ours' : null },
+      h('time', {}, r.time, late(r.delay)), h('span', {}, h('b', {}, r.to), h('small', {}, r.cancelled ? 'Supprimé' : r.line)), h('strong', {}, r.platform || '')))) : h('p', { class: 'said' }, 'Aucun départ annoncé.'));
+  } catch (e) { show(h('p', { class: 'said warn' }, e.message)); }
+}
+function onMap(i) {
+  const t = me.tracks?.[i.id]?.line || i.path;
+  focus = t; if (i.day !== day) day = i.day;
+  back(); go('map');
+}
+async function stops(i) {
+  const show = wait('Arrêts');
+  try {
+    let rows = [];
+    try { ({ rows } = await api(`stops/${i.id}`)); } catch (e) { if (!me.tracks?.[i.id]?.calls) throw e; }
+    // Hors ligne ou trop tôt : les arrêts prévus, déjà sur le téléphone.
+    if (!rows.length && me.tracks?.[i.id]?.calls) rows = [{ name: i.from, time: hm(i.start) }, ...me.tracks[i.id].calls.map((c) => ({ name: c[0], time: c[4] || c[3] })), { name: i.to, time: hm(i.stop) }];
+    show(rows.length ? h('ul', { class: 'stops' }, rows.map((r) => h('li', {}, h('time', {}, r.time, late(r.delay)), h('b', {}, r.name), h('small', {}, r.cancelled ? 'supprimé' : r.platform ? `quai ${r.platform}` : '')))) : h('p', { class: 'said' }, 'Pas encore annoncés.'),
+      i.path && h('div', { class: 'acts' }, h('button', { class: 'line', onclick: () => onMap(i) }, icon('map'), 'Voir sur la carte')));
+  } catch (e) { show(h('p', { class: 'said warn' }, e.message)); }
+}
+let top = null;
+function viewDay() {
+  if (!me.trip?.items.length) return h('section', { class: 'panel' }, h('p', { class: 'empty' }, tid === 'main' ? 'Aucun voyage.' : 'Rien pour l’instant.'),
+    !me.viewer && h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => go('go') }, icon('find'), 'Chercher un trajet'), h('button', { class: 'line', onclick: stepForm }, 'Ajouter une étape')),
+    !me.viewer && tid === 'main' && h('div', { class: 'acts' }, h('button', { class: 'line', onclick: pickZip }, 'Importer un zip')));
+  const list = onDay(day);
+  return h('section', { class: 'panel' },
+    quotaBar(), weatherBar(day), passRow(day),
+    pushState() === 'ask' && h('button', { class: 'ask', onclick: enablePush }, icon('bell'), h('span', {}, 'Être prévenu des départs et des retards'), icon('next')),
+    list.length ? h('ul', { class: 'rows' }, list.map((i) => (i === top ? h('li', { class: 'current' }, hero(i)) : row(i, day)))) : h('p', { class: 'empty' }, 'Rien de prévu.'),
+    !me.viewer && h('button', { class: 'ask add', onclick: () => sheet('Ajouter', h('div', { class: 'menu' },
+      act('train', 'Un trajet', { onclick: () => { back(); search.when = day === today() ? '' : `${day}T08:00`; search.list = null; search.to = null; search.error = ''; go('go'); } }),
+      act('plan', 'Une étape', { onclick: stepForm }), act('ticket', 'Un billet', { onclick: () => ticketForm() }))) }, icon('plus'), h('span', {}, 'Ajouter')));
+}
+
+// ---- calendrier du voyage
+function calendar() {
+  const wx = (d) => { const p = weatherPlaces(items(), me.geo, d).at(-1), w = p && forecast(p.p, d); return w && h('span', { class: 'wx' }, icon(sky(w.sky)[1]), `${w.max}°`); };
+  sheet('Calendrier', h('ul', { class: 'cal' }, days().map((d) => {
+    const list = onDay(d), hotel = list.find((i) => i.type === 'hotel'), night = list.find((i) => i.type === 'train' && i.day === d && i.stop && i.stop.slice(0, 10) > d);
+    const moves = list.filter((i) => i.type !== 'hotel' && i.type !== 'walk' && i.day === d);
+    return h('li', { class: d < today() ? 'done' : null },
+      h('button', { class: 'cday', onclick: () => { day = d; back(); go('day'); } }, h('small', {}, new Intl.DateTimeFormat('fr-CH', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${d}T12:00Z`))), h('b', {}, String(Number(d.slice(8)))), wx(d)),
+      h('div', {}, moves.map((i) => h('button', { class: 'cmove', onclick: () => details(i) }, badge(i), h('span', {}, split(i)[0]), h('time', {}, hm(i.start) || ''))),
+        hotel ? h('a', { class: 'chotel', href: goUrl(target(hotel) || { address: addressOf(hotel) || hotel.title }), target: '_blank', rel: 'noopener noreferrer' }, icon('hotel'), h('span', {}, h('b', {}, hotel.title.split(/,| \(/)[0]), h('small', {}, hotel.info?.[0] || '')), icon('out')) : night && h('p', { class: 'chotel' }, icon('hotel'), h('span', {}, `Nuit à bord · ${split(night)[1] || ''}`))));
+  })));
+}
+
+// ---- trajets
+const search = { from: null, to: null, when: '', coach: false, list: null, error: '', more: null };
+const MODE = { train: 'Train', metro: 'Métro', tram: 'Tram', bus: 'Bus', coach: 'Autocar', walk: 'À pied', other: 'Trajet' };
+const modeIcon = (m) => icon({ train: 'train', metro: 'metro', tram: 'train', bus: 'coach', coach: 'coach', walk: 'walk' }[m] || 'route');
+const mins = (l) => Math.round((new Date(l.stop) - new Date(l.start)) / MIN);
+function known() {
+  const out = new Map(), stations = new Set();
+  for (const i of items()) {
+    if (i.path && i.from) for (const [n, p] of [[i.from, i.path[0]], [i.to.replace(/ \(.*/, ''), i.path.at(-1)]]) { out.set(n, p); stations.add(n); }
+    const g = me.geo?.[i.id];
+    if (g?.lat) out.set(i.title.split(/,| \(/)[0], [g.lat, g.lon]);
+  }
+  return [...out].map(([name, p]) => ({ name, lat: p[0], lon: p[1], mine: true, stop: stations.has(name) }));
+}
+// Choix d'un lieu : ma position, les lieux du voyage, ou n'importe quelle ville, gare ou adresse.
+function pick(which) {
+  const box = h('div', { class: 'menu' }), input = h('input', { type: 'search', placeholder: 'Ville, gare, adresse', 'aria-label': 'Lieu', autocomplete: 'off', enterkeyhint: 'search' });
+  const choose = (p) => { search[which] = p; back(); search.list = null; render(); if (search.to) find(); };
+  const show = (list) => box.replaceChildren(...[which === 'from' && !input.value && act('me', 'Ma position', { onclick: () => choose(null) }), ...list.map((p) => h('button', { onclick: () => choose(p) }, icon(p.mine || p.stop ? 'train' : 'plan'), h('span', {}, p.name, p.area && h('small', { class: 'sub' }, p.area))))].filter(Boolean));
+  let timer = 0, turn = 0;
+  input.oninput = () => {
+    clearTimeout(timer);
+    const q = input.value.trim().toLowerCase(), mine = known().filter((p) => p.name.toLowerCase().includes(q));
+    show(q ? mine.slice(0, 3) : mine);
+    if (q.length < 2) return;
+    timer = setTimeout(async () => {
+      const n = ++turn;
+      try { const list = await api(`places?${new URLSearchParams({ q, ...(pos ? { near: pos.map((x) => x.toFixed(2)).join() } : {}) })}`); if (n === turn) show([...mine.slice(0, 3), ...list]); }
+      catch (e) { if (n === turn) box.append(h('p', { class: 'said warn' }, e.message)); }
+    }, 350);
+  };
+  show(known());
+  sheet(which === 'from' ? 'Départ' : 'Arrivée', input, box);
+  input.focus();
+}
+search.turn = 0;
+const ask = (from, time, arrive) => {
+  const at = (p) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
+  return api(`routes?${new URLSearchParams({ from: at(from), to: at(search.to), time: new Date(time).toISOString(), coach: search.coach ? '1' : '0', ...(arrive ? { arrive: '1' } : {}) })}`);
+};
+// D'une gare à une gare, on annonce l'heure des trains, sans la marche jusqu'au quai.
+function timesOf(r) {
+  const legs = [...r.legs], foot = (l) => l.mode === 'walk' && mins(l) <= 12;
+  let { start, stop } = r;
+  if (search.from?.stop && legs.length > 1 && foot(legs[0])) { legs.shift(); start = legs[0].start; }
+  if (search.to?.stop && legs.length > 1 && foot(legs.at(-1))) { legs.pop(); stop = legs.at(-1).stop; }
+  return { legs, start, stop };
+}
+const sameRoute = (r) => r.legs.filter((l) => l.mode !== 'walk').map((l) => `${l.line}${l.start}`).join() || r.start;
+// Trains suivants ou précédents, ajoutés à la liste sans la remplacer.
+async function more(later) {
+  const from = search.from || (pos && { lat: pos[0], lon: pos[1] }), list = search.list, turn = search.turn;
+  if (!from || search.more || !Array.isArray(list) || !list.length) return;
+  search.more = later ? 'after' : 'before'; render();
+  try {
+    const all = later ? await ask(from, Math.max(...list.map((r) => +new Date(r.start))) + MIN) : await ask(from, Math.min(...list.map((r) => +new Date(r.stop))) - MIN, true);
+    if (turn === search.turn) { const have = new Set(list.map(sameRoute)); search.list = [...list, ...all.filter((r) => !have.has(sameRoute(r)))].sort((a, b) => new Date(a.start) - new Date(b.start) || new Date(a.stop) - new Date(b.stop)); }
+  } catch (e) { alert(e.message); }
+  search.more = null;
+  if (tab === 'go' && !stack.length) { const y = scrollY, h0 = document.body.scrollHeight; render(); scrollTo(0, later ? y : y + document.body.scrollHeight - h0); }
+}
+async function find() {
+  if (!search.to) return;
+  search.error = ''; search.list = 'wait'; render();
+  // Position demandée au dernier moment : on lui laisse quelques secondes avant de renoncer.
+  if (!search.from && !pos && !posError) { askPosition(); await new Promise((ok) => { document.addEventListener('position', ok, { once: true }); setTimeout(ok, 8000); }); }
+  const from = search.from || (pos && { lat: pos[0], lon: pos[1] });
+  if (!from) { search.list = null; search.error = posError ? 'Position bloquée dans les réglages. Choisis un départ.' : 'Position pas encore trouvée. Choisis un départ ou réessaie.'; return render(); }
+  const turn = ++search.turn;
+  try {
+    const list = await ask(from, search.when ? new Date(search.when) : new Date());
+    if (turn !== search.turn) return;
+    search.list = list;
+    search.saved = null;
+    store('tp-trajet', JSON.stringify({ from: search.from, to: search.to, list: search.list, at: Date.now() }));
+  } catch (e) {
+    if (turn !== search.turn) return;
+    // Sans réseau : le dernier résultat reste lisible.
+    const old = JSON.parse(store('tp-trajet') || 'null');
+    search.list = old && old.to.name === search.to.name ? old.list : []; search.saved = search.list.length ? old.at : null; search.error = e.message;
+  }
+  if (tab === 'go' && !stack.length) render();
+}
+// Circule vraiment ? Confirmé par la source officielle, absent chez elle, ou pas vérifiable.
+function trust(r) {
+  const t = r.legs.filter((l) => l.mode === 'train');
+  if (t.some((l) => l.checked === false)) return h('small', { class: 'warn' }, 'Introuvable dans l’horaire officiel');
+  return null;
+}
+const legsView = (legs) => h('ul', { class: 'legs' }, legs.map((l) => h('li', { class: l.mode },
+  h('time', {}, hm(l.start), late(l.depDelay)), h('div', { class: 'ico' }, modeIcon(l.mode)),
+  l.mode === 'walk' ? h('div', {}, h('p', {}, `${mins(l)} min à pied`)) : h('div', {},
+    h('b', {}, l.from, l.platform && h('span', { class: 'quay' }, h('small', {}, 'Quai '), l.platform)), h('p', {}, [l.line || l.operator || MODE[l.mode], l.headsign && `vers ${l.headsign}`].filter(Boolean).join(' ')), l.cancelled && h('p', { class: 'warn' }, 'Supprimé'), l.checked === false && h('p', { class: 'warn' }, 'Introuvable dans l’horaire officiel'),
+    h('b', {}, `${hm(l.stop)} ${l.to}`, l.arrPlatform && h('span', { class: 'quay' }, h('small', {}, 'Quai '), l.arrPlatform))))));
+function openRoute(r) {
+  const ride = r.legs.filter((l) => l.mode !== 'walk'), a = ride[0], b = ride.at(-1), name = (p, x) => (p?.name || x).replace(/ \(.*/, '');
+  const s = timesOf(r);
+  sheet(`${hm(s.start)} → ${hm(s.stop)}`, sheetMap(null, async () => {
+    const f = search.from || { lat: pos[0], lon: pos[1] }, at = (p) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
+    return (await api(`shape?${new URLSearchParams({ from: at(f), to: at(search.to), time: new Date(r.start).toISOString() })}`)).map((l) => Object.assign(decode(l.g, l.p), { walk: l.mode === 'walk' }));
+  }), legsView(s.legs), a && !me.guest && h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => {
+    const single = ride.length === 1;
+    addTo({
+      id: `x${Date.now().toString(36)}`, custom: true, type: 'train', day: a.start.slice(0, 10), title: `${single ? /^[A-Z]{2,}\s?\d/.test(a.line || '') && !a.crs ? a.line : a.line && a.operator && !a.line.includes(a.operator) ? `${a.operator} ${a.line}` : a.operator || a.line : 'Trajet'} · ${name(search.from, a.from)} → ${name(search.to, b.to)}`,
+      from: a.from, to: b.to, start: a.start, stop: b.stop, path: [a.a, ...(single ? [] : ride.slice(1).map((l) => l.a)), b.b], info: single ? [] : [`${ride.length - 1} changement${ride.length > 2 ? 's' : ''}`], legs: r.legs, live: a.ch && b.chTo ? { type: 'ch', from: a.from, to: b.to } : single && a.crs && b.crsTo ? { type: 'uk', from: a.crs, to: b.crsTo } : { type: 'ti' },
+    }, name(search.to, b.to));
+  } }, icon('plus'), 'Ajouter au voyage')));
+}
+function viewGo() {
+  const list = search.list;
+  const field = (which, label, value) => h('button', { class: 'field', onclick: () => pick(which) }, h('small', {}, label), h('span', {}, value));
+  return [h('section', { class: 'hero ask-go' },
+    h('div', { class: 'fields' }, field('from', 'De', search.from?.name || 'Ma position'), field('to', 'À', search.to?.name || 'Où vas-tu ?'),
+      h('button', { class: 'swap', 'aria-label': 'Inverser', onclick: () => { if (!search.to) return; const a = search.from || (pos && { name: 'Ma position', lat: pos[0], lon: pos[1] }); search.from = search.to; search.to = a; if (a) find(); else render(); } }, icon('swap'))),
+    h('div', { class: 'opts' },
+      h('label', {}, h('span', { class: 'off' }, 'Départ'), h('input', { type: 'datetime-local', value: search.when, onchange: (e) => { search.when = e.target.value; find(); } })),
+      h('button', { class: search.when ? '' : 'on', onclick: () => { search.when = ''; find(); render(); } }, 'Maintenant'),
+      h('button', { class: search.coach ? 'on' : '', 'aria-pressed': String(search.coach), onclick: () => { search.coach = !search.coach; if (search.to) find(); else render(); } }, '+ Autocars'))),
+  h('section', { class: 'panel' },
+    search.error && h('p', { class: 'warn' }, search.error, search.saved && ` Résultat de ${new Date(search.saved).toTimeString().slice(0, 5)} :`),
+    list === 'wait' ? h('p', { class: 'empty', role: 'status' }, 'Recherche…')
+      : list ? list.length ? [!search.saved && h('button', { class: 'line more', disabled: !!search.more, onclick: () => more(false) }, search.more === 'before' ? 'Recherche…' : 'Plus tôt'), h('ul', { class: 'routes' }, list.map((r) => {
+        const s = timesOf(r), ride = r.legs.filter((l) => l.mode !== 'walk'), first = ride[0], off = r.legs.some((l) => l.cancelled);
+        return h('li', { class: off ? 'done' : null }, h('button', { onclick: () => openRoute(r) },
+          h('span', { class: 'rt' }, h('b', {}, `${hm(s.start)} → ${hm(s.stop)}`), h('span', {}, span(new Date(s.stop) - new Date(s.start)))),
+          h('span', { class: 'chain' }, s.legs.filter((l) => l.mode !== 'walk' || mins(l) > 4).map((l) => h('span', { class: l.mode }, modeIcon(l.mode), l.mode === 'walk' ? `${mins(l)}` : (l.line || l.operator.split(' ')[0]).slice(0, 16)))),
+          first && h('small', {}, `${hm(first.start)} ${first.from}${first.platform ? `, quai ${first.platform}` : ''}`, late(first.depDelay)), off ? h('small', { class: 'warn' }, 'Un train est supprimé') : trust(r)));
+      })), !search.saved && h('button', { class: 'line more', disabled: !!search.more, onclick: () => more(true) }, search.more === 'after' ? 'Recherche…' : 'Plus tard')] : !search.error && h('p', { class: 'empty' }, search.coach ? 'Aucun trajet trouvé.' : 'Aucun train. Essaie avec les autocars.')
+        : [nearbyView(), h('div', { class: 'menu' }, known().slice(-9).map((p) => h('button', { onclick: () => { search.to = p; find(); } }, icon('train'), h('span', {}, p.name), icon('next'))))],
+    list && list !== 'wait' && h('p', { class: 'credit' }, h('a', { href: 'https://transitous.org/sources/', target: '_blank', rel: 'noopener noreferrer' }, 'Horaires : Transitous')))];
+}
+
+// ---- dépenses
+const other = (w) => (w === 'owner' ? 'partner' : 'owner');
+const queue = () => JSON.parse(store('tp-attente') || '[]');
+const costs = () => { const q = queue(); return [...q.filter((c) => !c.gone).map((c) => ({ ...c, wait: true, chf: keptChf(c, me.costs?.find((x) => x.id === c.id)) ?? cents(c.amount * (me.fx?.[c.currency] || 1)) / 100 })), ...(me.costs || []).filter((c) => !q.some((x) => x.id === c.id))].sort((a, b) => b.day.localeCompare(a.day)); };
+// Solde positif : l'autre me doit.
+const balance = () => settle(costs(), me.who);
+let flushing = false;
+async function flush() {
+  if (flushing || !queue().length) return;
+  flushing = true;
+  try {
+    for (const c of queue()) {
+      if (c.gone) await api(`costs/${c.id}`, { method: 'DELETE' }); else await post('costs', c);
+      store('tp-attente', JSON.stringify(queue().filter((x) => x.id !== c.id || x.v !== c.v)));
+    }
+  } finally { flushing = false; }
+}
+async function keep(c) {
+  store('tp-attente', JSON.stringify([...queue().filter((x) => x.id !== c.id), { ...c, v: Date.now() }]));
+  back(); render();
+  try { await flush(); await load(); } catch (e) { if (e.message !== 'Pas de réseau') alert(e.message); }
+}
+const choice = (name, list, value) => h('div', { class: 'seg', role: 'radiogroup' }, list.map(([v, t]) => h('label', {}, h('input', { type: 'radio', name, value: v, checked: v === value }), h('span', {}, t))));
+const CAT = { transport: ['Transport', 'train', '#C4231B'], logement: ['Logement', 'hotel', '#8A4F0A'], repas: ['Repas', 'repas', '#1E5B45'], courses: ['Courses', 'courses', '#4B2E83'], sorties: ['Sorties', 'sorties', '#0A5FCC'], divers: ['Divers', 'divers', '#5E5E5A'], versement: ['Versement', 'swap', '#141414'] };
+const catOf = (c) => (isTransfer(c) ? 'versement' : CAT[c.cat] ? c.cat : guess(c.title));
+const catBadge = (k) => { const b = h('span', { class: 'badge' }, icon(CAT[k][1])); b.style.background = CAT[k][2]; return b; };
+const newId = () => `c${crypto.randomUUID().slice(0, 13)}`;
+const money = (n, cur) => (cur === 'GBP' ? `£${chf(n)}` : cur === 'EUR' ? `€${chf(n)}` : `${chf(n)} CHF`);
+const erase = (c) => c.id && h('div', { class: 'menu' }, h('button', { class: 'danger', onclick: () => confirm(`Supprimer « ${c.title} » ?`) && keep({ id: c.id, gone: true, day: c.day }) }, 'Supprimer'));
+const dayField = (c) => [h('label', { for: 'c2' }, 'Date'), h('input', { id: 'c2', name: 'day', type: 'date', required: true, value: c.day || today() })];
+const amountField = (v) => h('input', { class: 'amount', name: 'amount', inputmode: 'decimal', placeholder: '0.00', 'aria-label': 'Montant', autocomplete: 'off', required: true, value: v });
+
+function costForm(c = {}) {
+  if (c.id && isTransfer(c)) return transferForm(c);
+  const old = c.id && (me.costs || []).find((x) => x.id === c.id);
+  let fx = me.fx, asked = null, picked = !!c.id;
+  const conv = h('button', { type: 'button', class: 'conv', 'aria-live': 'polite' }), owed = h('p', { class: 'owed', 'aria-live': 'polite' });
+  const exact = h('div', { class: 'exact', hidden: !c.fixed }, h('label', { for: 'c3' }, 'Montant débité, en CHF'), h('input', { id: 'c3', name: 'chf', inputmode: 'decimal', autocomplete: 'off', value: c.fixed ? c.chf.toFixed(2) : '' }));
+  const read = () => {
+    const f = Object.fromEntries(new FormData(form)), hand = f.currency !== 'CHF' && !exact.hidden && parseAmount(f.chf) > 0;
+    return { amount: parseAmount(f.amount), currency: f.currency, title: f.title.trim(), cat: f.cat, payer: f.payer, split: f.split, day: f.day, fixed: hand, ...(hand ? { chf: parseAmount(f.chf) } : {}) };
+  };
+  const paint = () => {
+    const v = read(), abroad = v.currency !== 'CHF', n = v.amount > 0 ? v.amount : 0, kept = keptChf(v, old), value = kept ?? n * (fx?.[v.currency] || 0);
+    if (!abroad) exact.hidden = true; conv.hidden = !abroad || v.fixed;
+    const r = kept != null && n ? kept / n : fx?.[v.currency];
+    const when = kept != null ? 'cours appliqué' : fx?.at ? `cours de ${new Intl.DateTimeFormat('fr-CH', { hour: '2-digit', minute: '2-digit', ...(Date.now() - fx.at > 12 * 3600e3 ? { day: '2-digit', month: '2-digit' } : {}) }).format(fx.at)}` : fx?.day ? `cours du ${fx.day.slice(8)}.${fx.day.slice(5, 7)}` : 'cours estimé';
+    conv.replaceChildren(h('b', {}, n ? `${chf(value)} CHF` : `1 ${v.currency === 'GBP' ? '£' : '€'} = ${r ? r.toFixed(4) : '…'} CHF`), h('small', {}, n && r ? `1 ${v.currency === 'GBP' ? '£' : '€'} = ${r.toFixed(4)} · ${when}` : when));
+    const due = n ? settle([{ ...v, chf: value }], v.payer) : 0;
+    owed.textContent = due > 0 ? `${NAMES[other(v.payer)]} doit ${chf(due)} CHF à ${NAMES[v.payer]}` : v.payer === v.split ? 'Hors du solde' : '\u00a0';
+    // Cours du jour choisi, demandé une fois par date.
+    if (abroad && kept == null && asked !== v.day && v.day) {
+      asked = v.day;
+      api(`fx?day=${v.day}`).then((x) => { if (asked !== v.day) return; fx = x; if (x.at) me.fx = x; if (form.isConnected) paint(); }).catch(() => {});
+    }
+  };
+  conv.onclick = () => { exact.hidden = false; paint(); $('#c3').focus(); };
+  const cats = h('div', { class: 'cats', role: 'radiogroup', 'aria-label': 'Catégorie' }, CATS.map((k) => { const l = h('label', {}, h('input', { type: 'radio', name: 'cat', value: k, checked: k === (c.id ? catOf(c) : 'divers') }), h('span', {}, icon(CAT[k][1]), CAT[k][0])); l.style.setProperty('--k', CAT[k][2]); return l; }));
+  const form = h('form', { oninput: (e) => {
+    if (e.target.name === 'cat') picked = true;
+    if (e.target.name === 'title' && !picked) form.cat.value = guess(e.target.value);
+    paint();
+  }, onsubmit: (e) => {
+    e.preventDefault();
+    const v = read();
+    if (!(v.amount > 0)) return form.amount.focus();
+    store('tp-devise', v.currency);
+    keep({ id: c.id || newId(), ...v });
+  } },
+  amountField(c.amount ? c.amount.toFixed(2) : ''),
+  choice('currency', [['GBP', '£ GBP'], ['EUR', '€ EUR'], ['CHF', 'CHF']], c.currency || store('tp-devise') || 'GBP'),
+  conv, exact,
+  h('label', { for: 'c1' }, 'Intitulé'), h('input', { id: 'c1', name: 'title', required: true, maxlength: 120, autocomplete: 'off', value: c.title || '' }),
+  cats,
+  h('p', { class: 'lbl' }, 'Payé par'), choice('payer', PAIR.map((x) => [x, NAMES[x]]), c.payer || me.who),
+  h('p', { class: 'lbl' }, 'Partage'), choice('split', [['both', '50/50'], ...PAIR.map((x) => [x, `100 % ${NAMES[x]}`])], c.split || 'both'),
+  owed, dayField(c),
+  h('button', { class: 'primary' }, 'Enregistrer'));
+  sheet(c.id ? c.title : 'Nouvelle dépense', form, erase(c));
+  paint();
+  if (!c.id) form.amount.focus();
+}
+// Un versement solde les comptes entre les deux ; il ne compte pas dans le coût du voyage.
+function transferForm(c) {
+  sheet(c.id ? 'Versement' : 'Régler', h('form', { onsubmit: (e) => {
+    e.preventDefault();
+    const amount = parseAmount(e.target.amount.value);
+    if (amount > 0) keep({ id: c.id || newId(), title: 'Versement', cat: 'versement', amount, currency: 'CHF', payer: c.payer, split: c.split, day: e.target.day.value }); else e.target.amount.focus();
+  } }, h('p', { class: 'flow' }, NAMES[c.payer], icon('next'), NAMES[c.split]), amountField(c.amount.toFixed(2)), h('p', { class: 'unit' }, 'CHF'), dayField(c), h('button', { class: 'primary' }, 'Enregistrer le versement')), erase(c));
+}
+// Détail : coût par catégorie, et ce que chacun a avancé par rapport à sa part.
+function costSheet() {
+  const list = costs(), real = list.filter((c) => !isTransfer(c)), { total } = shares(list, 'owner');
+  const by = CATS.map((k) => [k, real.filter((c) => catOf(c) === k).reduce((n, c) => n + cents(c.chf), 0) / 100]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
+  const sum = (l) => l.reduce((n, c) => n + cents(c.chf), 0) / 100;
+  const line = (label, get) => h('tr', {}, h('th', { scope: 'row' }, label), ['owner', 'partner'].map((w) => h('td', {}, chf(get(w)))));
+  const sent = list.some(isTransfer), fx = me.fx;
+  sheet(`${chf(total)} CHF`, h('ul', { class: 'split' }, by.map(([k, n]) => { const bar = h('i', {}); bar.style.width = `${Math.max(2, (100 * n) / by[0][1])}%`; bar.style.background = CAT[k][2]; return h('li', {}, catBadge(k), h('div', {}, h('p', {}, h('b', {}, CAT[k][0]), h('span', {}, chf(n))), bar)); })),
+    h('table', { class: 'sums' }, h('thead', {}, h('tr', {}, h('td', {}), PAIR.map((x) => h('th', { scope: 'col' }, NAMES[x])))), h('tbody', {},
+      line('Payé', (w) => sum(real.filter((c) => c.payer === w))), line('Sa part', (w) => shares(list, w).mine), sent && line('Versé', (w) => sum(list.filter((c) => isTransfer(c) && c.payer === w))))),
+    fx?.at && h('p', { class: 'note' }, `1 £ = ${fx.GBP.toFixed(4)} CHF · 1 € = ${fx.EUR.toFixed(4)} CHF`));
+}
+function viewCosts() {
+  const list = costs(), s = balance(), o = other(me.who), { total, mine } = shares(list, me.who), even = Math.abs(s) < 0.05;
+  const word = { 'plus-tard': 'À venir', avant: 'Avant le départ', [today()]: 'Aujourd’hui', [plus(today(), -1)]: 'Hier' };
+  const name = (k) => word[k] || new Intl.DateTimeFormat('fr-CH', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${k}T12:00Z`));
+  const who = (c) => (isTransfer(c) ? `${NAMES[c.payer]} → ${NAMES[c.split]}` : `Payé par ${NAMES[c.payer]}${c.split === 'both' ? '' : c.split === c.payer ? ' · perso' : ` pour ${NAMES[c.split]}`}`);
+  return [h('section', { class: 'hero' },
+    h('p', { class: 'count' }, h('span', {}, even ? (list.length ? 'Comptes à jour' : 'Solde') : s > 0 ? `${NAMES[o]} te doit` : `Tu dois à ${NAMES[o]}`), h('b', { class: 'sum' }, chf(even ? 0 : Math.abs(s)), h('small', {}, 'CHF'))),
+    total > 0 && h('button', { class: 'seat', onclick: costSheet }, h('span', {}, h('small', {}, 'Total du voyage'), chf(total)), h('span', {}, h('small', {}, 'Ta part'), chf(mine)), icon('next')),
+    h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => costForm() }, icon('plus'), 'Ajouter'), !even && h('button', { class: 'line', onclick: () => transferForm({ amount: Math.abs(s), payer: s > 0 ? o : me.who, split: s > 0 ? me.who : o }) }, 'Régler'))),
+  h('section', { class: 'panel' }, list.length ? costGroups(list, today(), days()[0]).map((g) => h('section', { class: 'cday-list' },
+    h('h3', {}, h('span', {}, name(g.key)), g.list.length > 1 && g.sum > 0 && h('span', {}, chf(g.sum))),
+    h('ul', { class: 'rows costs' }, g.list.map((c) => h('li', {}, h('button', { class: 'row', onclick: () => costForm(c) }, catBadge(catOf(c)),
+      h('span', { class: 'txt' }, h('b', {}, isTransfer(c) ? 'Versement' : c.title), h('small', {}, [who(c), g.key.length !== 10 && `${c.day.slice(8)}.${c.day.slice(5, 7)}`, c.wait && 'à envoyer'].filter(Boolean).join(' · '))),
+      h('span', { class: 'money' }, h('b', {}, chf(c.chf)), c.currency !== 'CHF' && h('small', {}, money(c.amount, c.currency))))))))) : h('p', { class: 'empty' }, 'Aucune dépense.'))];
+}
+
+// ---- accueil : ses voyages, et ceux que l'on partage avec lui
+async function openTrip(id, t = 'day') {
+  if (id !== tid) {
+    tid = id; store('tp-voyage', id); day = null; focus = null;
+    const saved = await caches?.match(`/api/${withTrip('me')}`).catch(() => null);
+    home = false; tab = t;
+    if (saved) use(await saved.json()); else main.replaceChildren(h('p', { class: 'empty', role: 'status' }, 'Chargement…'));
+    try { await load(); } catch (e) { if (!saved) { home = true; alert(e.message); } }
+    refreshLive();
+  } else { home = false; tab = t; }
+  render();
+}
+const span_ = (a, b) => { const f = (d, o) => new Intl.DateTimeFormat('fr-CH', { ...o, timeZone: 'UTC' }).format(new Date(`${d}T12:00Z`)); return !a ? 'Sans date' : a === b ? f(a, { weekday: 'long', day: 'numeric', month: 'long' }) : `${f(a, a.slice(0, 7) === b.slice(0, 7) ? { day: 'numeric' } : { day: 'numeric', month: 'long' })} au ${f(b, { day: 'numeric', month: 'long' })}`; };
+function viewHome() {
+  $('#days').hidden = true; $('#mapview').hidden = true; main.hidden = false;
+  $('#hello').replaceChildren('Mes voyages');
+  document.documentElement.style.setProperty('--c', '#141414'); $('meta[name=theme-color]').content = '#141414';
+  drawn = '';
+  const list = me.trips || [], t = today(), when = (x) => (!x.stop || x.start > t ? 'À venir' : x.stop < t ? 'Passés' : 'En cours');
+  const card = (x) => {
+    const b = h('span', { class: 'badge' }, icon(x.n ? 'train' : 'plan')); b.style.background = when(x) === 'En cours' ? '#C4231B' : when(x) === 'Passés' ? '#8A8A86' : '#0A5FCC';
+    return h('li', {}, h('button', { class: 'row', onclick: () => openTrip(x.id) }, b, h('span', { class: 'txt' }, h('b', {}, x.title || (x.id === 'main' ? `Voyage de ${both()}` : 'Voyage')), h('small', {}, [span_(x.start, x.stop), x.role === 'read' && x.id !== 'main' && `de ${x.by}`, x.role === 'read' && 'lecture'].filter(Boolean).join(' · '))), icon('next')));
+  };
+  main.replaceChildren(
+    h('section', { class: 'hero ask-go' }, h('div', { class: 'fields' }, h('button', { class: 'field', onclick: () => { go('go'); pick('to'); } }, icon('find'), h('span', {}, 'Où vas-tu ?')))),
+    h('section', { class: 'panel' }, ...['En cours', 'À venir', 'Passés'].map((g) => [g, list.filter((x) => when(x) === g).sort((a, b) => (g === 'Passés' ? -1 : 1) * (a.start || '9').localeCompare(b.start || '9'))]).filter(([, l]) => l.length).map(([g, l]) => h('section', { class: 'cday-list' }, h('h3', {}, h('span', {}, g)), h('ul', { class: 'rows costs' }, l.map(card)))),
+      me.guest ? h('button', { class: 'ask add', onclick: unlockForm }, icon('plus'), h('span', {}, 'Entrer mon code pour créer mes voyages'), icon('next')) : h('button', { class: 'ask add', onclick: () => newTrip() }, icon('plus'), h('span', {}, 'Nouveau voyage'))));
+}
+function newTrip(then, title = '') {
+  sheet('Nouveau voyage', h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    const b = e.target.querySelector('.primary'); b.disabled = true;
+    try { const { id } = await post('trips', { title: e.target.title.value }); if (then) await then(id); else { back(); await openTrip(id); } } catch (err) { alert(err.message); b.disabled = false; }
+  } }, h('label', { for: 't1' }, 'Nom'), h('input', { id: 't1', name: 'title', required: true, maxlength: 80, autocomplete: 'off', value: title, placeholder: 'Berlin' }), h('button', { class: 'primary' }, 'Créer')));
+}
+function tripForm() {
+  const x = me.trips.find((y) => y.id === tid) || {};
+  sheet('Nom et partage', h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    try { await post(`trips/${tid}`, { title: e.target.title.value, readers: [...e.target.querySelectorAll('[name=reader]:checked')].map((c) => c.value) }, 'PATCH'); back(); await load(); } catch (err) { alert(err.message); }
+  } }, h('label', { for: 't2' }, 'Nom'), h('input', { id: 't2', name: 'title', required: true, maxlength: 80, value: x.title || '' }),
+  h('p', { class: 'lbl' }, 'Visible aussi par'), h('div', { class: 'menu' }, Object.keys(NAMES).filter((w) => w !== me.who).map((w) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'reader', value: w, checked: x.readers?.includes(w) }), NAMES[w]))),
+  h('p', { class: 'note' }, 'Programme, carte et direct. Jamais tes billets ni tes codes.'), h('button', { class: 'primary' }, 'Enregistrer')),
+  h('div', { class: 'menu' }, h('button', { class: 'danger', onclick: async () => {
+    if (!confirm(`Supprimer « ${x.title} » et ses billets ?`)) return;
+    try { await api(`trips/${tid}`, { method: 'DELETE' }); await (await caches.open(DATA)).delete(`/api/me?t=${tid}`); back(); tid = 'main'; store('tp-voyage', 'main'); home = true; await load(); } catch (e) { alert(e.message); }
+  } }, 'Supprimer ce voyage')));
+}
+function unlockForm() {
+  sheet('Entrer mon code', h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    try { await post('unlock', { code: e.target.code.value }); back(); home = true; await load(); } catch (err) { alert(err.message); }
+  } }, h('label', { for: 'u1' }, 'Code reçu'), h('input', { id: 'u1', name: 'code', class: 'codein', autocapitalize: 'characters', autocomplete: 'one-time-code', autocorrect: 'off', spellcheck: 'false', maxlength: 40, required: true, placeholder: 'XXXX-XXXX-XXXX' }), h('button', { class: 'primary' }, 'Valider')));
+}
+// Ajoute un trajet au bon voyage : celui qui est ouvert, un autre, ou un nouveau.
+function addTo(item, title) {
+  const mine = (me.trips || []).filter((x) => x.role === 'edit' && (!x.stop || x.stop >= today()));
+  const put = async (id) => {
+    const cur = id === tid ? me.trip : (await api('me', {}, id)).trip;
+    await post('trip', { checklist: [], ...cur, items: [...(cur?.items || []), item] }, 'PUT', id);
+    back(); await openTrip(id); day = item.day; await load().catch(() => {}); render();
+  };
+  const run = (id) => put(id).catch((e) => alert(e.message));
+  if (!mine.length) return newTrip(put, title);
+  if (mine.length === 1 && mine[0].id === tid) return run(tid);
+  sheet('Ajouter à', h('div', { class: 'menu' }, mine.map((x) => h('button', { onclick: () => run(x.id) }, icon('train'), h('span', {}, x.title || `Voyage de ${both()}`), h('small', {}, x.start ? span_(x.start, x.stop) : ''))), h('button', { onclick: () => newTrip(put, title) }, icon('plus'), h('span', {}, 'Nouveau voyage'))));
+}
+
+// ---- billet rangé dans une autre app. CFF, DB, SNCF et BVG publient un lien qui ouvre leur app, ou leur site si elle n'est pas installée.
+const APPS = { sbb: ['CFF', 'https://app.sbbmobile.ch/ticketlist'], db: ['DB Navigator', 'https://www.bahn.de/app/ticket'], bvg: ['BVG', 'https://www.bvg.de/de/Tickets/Mobil'], sncf: ['SNCF Connect', 'https://www.sncf-connect.com/app/trips'], autre: ['Autre app', 'shortcuts://run-shortcut?name=Billet'] };
+const appLink = (k) => h('a', { class: 'btn primary', href: APPS[k][1], ...(APPS[k][1].startsWith('https') ? { target: '_blank', rel: 'noopener noreferrer' } : {}) }, icon('ticket'), k === 'autre' ? 'Billet' : `Billet ${APPS[k][0]}`);
+const patchItem = (i, change) => saveTrip({ ...me.trip, items: me.trip.items.map((x) => (x.id === i.id ? { ...x, ...change } : x)) });
+function ticketWhere(i) {
+  sheet('Billet', h('div', { class: 'menu' },
+    h('button', { onclick: () => ticketForm(i.id) }, icon('ticket'), h('span', {}, 'Ajouter un PDF ou une image'), icon('next')),
+    Object.entries(APPS).filter(([k]) => k !== 'autre').map(([k, [name]]) => h('button', { onclick: () => patchItem(i, { app: k }) }, icon('out'), h('span', {}, `Dans l’app ${name}`), i.app === k && icon('ok'))),
+    h('button', { onclick: () => sheet('Ouvrir une autre app', h('ol', { class: 'steps' }, h('li', {}, 'Touche « Créer le raccourci ».'), h('li', {}, 'Cherche l’action « Ouvrir l’app » et choisis celle de ton billet.'), h('li', {}, 'Renomme le raccourci : Billet.')), h('div', { class: 'acts' }, h('a', { class: 'btn line', href: 'shortcuts://create-shortcut' }, 'Créer le raccourci'), h('button', { class: 'primary', onclick: () => patchItem(i, { app: 'autre' }) }, 'C’est fait'))) }, icon('out'), h('span', {}, 'Dans une autre app'), icon('next')),
+    i.app && h('button', { class: 'danger', onclick: () => patchItem(i, { app: null }) }, 'Retirer le lien')));
+}
+function seatForm(i) {
+  const s = seatOf(i) || {};
+  sheet('Voiture et place', h('form', { onsubmit: (e) => { e.preventDefault(); const c = e.target.coach.value.trim(), n = e.target.seat.value.trim(); patchItem(i, { seats: { ...i.seats, [me.who]: c || n ? { coach: c, seat: n } : undefined } }); } },
+    h('div', { class: 'two' }, h('div', {}, h('label', { for: 'p1' }, 'Voiture'), h('input', { id: 'p1', name: 'coach', maxlength: 6, value: s.coach || '' })), h('div', {}, h('label', { for: 'p2' }, 'Place'), h('input', { id: 'p2', name: 'seat', maxlength: 8, value: s.seat || '' }))), h('button', { class: 'primary' }, 'Enregistrer')));
+}
+
+// ---- places réservées chez ČD (chemins de fer tchèques) pour les trains allemands, et place de secours dans le train suivant
+const CD = { buy: 'https://www.cd.cz/en/', cancel: 'https://www.cd.cz/en/eshop/vraceni-a-vymena/' };
+const hhmm = (ms) => new Intl.DateTimeFormat('fr-CH', { hour: '2-digit', minute: '2-digit' }).format(ms);
+const ridesOf = (i) => { const r = (i.legs || []).filter((l) => l.mode === 'train'); return r.length ? r : [{ from: i.from, to: i.to, start: i.start, stop: i.stop, line: split(i)[1] || '', a: i.path?.[0], b: i.path?.at(-1) }]; };
+function resRows(i) {
+  const list = i.res || [];
+  return [list.map((r) => {
+    const s = resState(i, r, good(i), Date.now()), state = r.off ? 'annulée' : !s.open ? 'délai passé' : r.role === 'backup' ? (s.off || s.missed ? 'à garder' : s.gone ? `à annuler avant ${hhmm(s.limit)}` : `annulable jusqu’à ${hhmm(s.limit)}`) : `annulable jusqu’à ${hhmm(s.limit)}`;
+    return h('button', { class: r.off ? 'off-res' : null, onclick: () => resSheet(i, r) }, icon(r.role === 'backup' ? 'swap' : 'coach'), h('span', {}, `${r.role === 'backup' ? 'Secours' : 'Place'} · ${r.train} ${hm(r.start)}`, h('small', { class: 'sub' }, [r.coach && `Voiture ${r.coach}, place ${r.seat}`, state].filter(Boolean).join(' · '))), icon('next'));
+  }), (i.custom || list.length > 0) && act('plus', 'Réservation de place', { onclick: () => resForm(i) })];
+}
+const setRes = (i, r, gone) => patchItem(i, { res: [...(i.res || []).filter((x) => x.id !== r.id), ...(gone ? [] : [r])].sort((a, b) => a.start.localeCompare(b.start)) });
+function resSheet(i, r) {
+  const s = resState(i, r, good(i), Date.now());
+  sheet(`${r.train} de ${hm(r.start)}`, h('p', { class: 'said' }, h('b', {}, r.off ? 'Annulée.' : s.open ? `Remboursée en entier jusqu’à ${hhmm(s.limit)}.` : 'Le délai d’annulation est passé.'), r.role === 'backup' && !r.off && s.open && (s.off || s.missed ? ' Garde-la : ton train principal est compromis.' : s.gone ? ' Ton train est parti : si tu es à bord, tu peux l’annuler.' : ' Attends que ton train soit parti pour l’annuler.')),
+    h('div', { class: 'menu' }, r.coach && copyRow('Voiture', r.coach), r.seat && copyRow('Place', r.seat), r.code && copyRow('Code', r.code)),
+    !r.off && s.open && h('div', { class: 'acts' }, h('a', { class: 'btn primary', href: CD.cancel, target: '_blank', rel: 'noopener noreferrer' }, icon('out'), 'Annuler chez ČD'), h('button', { class: 'line', onclick: () => setRes(i, { ...r, off: true }) }, 'C’est annulé')),
+    !r.off && s.open && h('p', { class: 'note gap' }, 'ČD demande le code de transaction et ton e-mail.'),
+    h('div', { class: 'menu' }, r.off && h('button', { onclick: () => setRes(i, { ...r, off: false }) }, 'Elle est encore valable'), h('button', { class: 'danger', onclick: () => setRes(i, r, true) }, 'Retirer de la liste')));
+}
+// Sans choix, le plus long des trains : c'est lui qu'on réserve, pas le S-Bahn.
+function resForm(i, role = 'seat', leg = null, pre = {}) {
+  const rides = ridesOf(i), long = (x) => new Date(x.stop) - new Date(x.start);
+  leg ??= rides.reduce((b, x, n) => (long(x) > long(rides[b]) ? n : b), 0);
+  const l = rides[leg], next = h('div', { class: 'menu' });
+  const again = (r, n) => resForm(i, r, n);
+  // Secours : les trains directs suivants, pour ne pas taper l'heure à la main.
+  if (role === 'backup' && l.a && l.b && !pre.start) {
+    next.append(h('p', { class: 'note' }, 'Trains suivants…'));
+    const at = (p) => p.slice(0, 2).map((x) => x.toFixed(5)).join();
+    api(`routes?${new URLSearchParams({ from: at(l.a), to: at(l.b), time: new Date(+new Date(l.start) + 2 * MIN).toISOString(), coach: '0' })}`).then((rs) => {
+      const list = rs.map((r) => r.legs.filter((x) => x.mode !== 'walk')).filter((x) => x.length === 1 && x[0].mode === 'train' && new Date(x[0].start) > new Date(l.start)).map((x) => x[0]).slice(0, 4);
+      next.replaceChildren(...(list.length ? list.map((x) => h('button', { type: 'button', onclick: () => resForm(i, 'backup', leg, { train: x.line, start: x.start }) }, icon('train'), h('span', {}, `${hm(x.start)} ${x.line}`), h('small', {}, `arrivée ${hm(x.stop)}`))) : [h('p', { class: 'note' }, 'Aucun train direct trouvé. Saisis-le ci-dessous.')]));
+    }).catch(() => next.replaceChildren());
+  }
+  const start = pre.start || (role === 'seat' ? l.start : '');
+  sheet('Réservation de place', h('form', { onsubmit: (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    setRes(i, { id: `r${Date.now().toString(36)}`, role, leg, train: f.train.trim(), start: `${f.start}${(pre.start || l.start).slice(16)}`, coach: f.coach.trim(), seat: f.seat.trim(), code: f.code.trim() });
+  }, onchange: (e) => { if (e.target.name === 'role') again(e.target.value, leg); if (e.target.name === 'leg') again(role, Number(e.target.value)); } },
+  choice('role', [['seat', 'Ma place'], ['backup', 'Secours']], role),
+  rides.length > 1 && [h('label', { for: 'g1' }, role === 'seat' ? 'Train' : 'Si je rate'), h('select', { id: 'g1', name: 'leg' }, rides.map((x, n) => h('option', { value: n, selected: n === leg }, `${hm(x.start)} ${x.line} ${x.from} → ${x.to}`)))],
+  role === 'backup' && !pre.start && next,
+  h('div', { class: 'two' }, h('div', {}, h('label', { for: 'g2' }, 'Train réservé'), h('input', { id: 'g2', name: 'train', required: true, maxlength: 30, value: pre.train || (role === 'seat' ? l.line : '') })), h('div', {}, h('label', { for: 'g3' }, 'Départ prévu'), h('input', { id: 'g3', name: 'start', type: 'datetime-local', required: true, value: start.slice(0, 16) }))),
+  h('div', { class: 'two' }, h('div', {}, h('label', { for: 'g4' }, 'Voiture'), h('input', { id: 'g4', name: 'coach', maxlength: 6 })), h('div', {}, h('label', { for: 'g5' }, 'Place'), h('input', { id: 'g5', name: 'seat', maxlength: 8 }))),
+  h('label', { for: 'g6' }, 'Code de transaction'), h('input', { id: 'g6', name: 'code', maxlength: 40, autocomplete: 'off', autocapitalize: 'characters' }),
+  h('button', { class: 'primary' }, 'Enregistrer')),
+  h('div', { class: 'menu' }, h('button', { onclick: () => sheet('Réserver chez ČD', h('ol', { class: 'steps' }, h('li', {}, 'Cherche ton train sur le site tchèque ČD.'), h('li', {}, 'À côté du prix, choisis « Purchase reservations only ».'), h('li', {}, 'Indique voiture et place si tu veux les choisir.')), h('p', { class: 'note' }, 'Environ 3 € par train. Annulation gratuite jusqu’à 15 min avant le départ prévu.'), h('div', { class: 'acts' }, h('a', { class: 'btn primary', href: CD.buy, target: '_blank', rel: 'noopener noreferrer' }, icon('out'), 'Ouvrir cd.cz'))) }, icon('out'), h('span', {}, 'Pas encore réservé ?'), icon('next'))));
+}
+
+// ---- départs autour de moi
+let around = null;
+async function loadAround() {
+  if (!pos || !navigator.onLine || (around && Date.now() - around.at < 30000 && vector(around.p, pos).km < 0.15)) return;
+  const p = [...pos]; around = { ...(around || { list: null }), at: Date.now(), p };
+  try { around.list = await api(`near?at=${p.map((x) => x.toFixed(5)).join()}`); } catch { around.list ||= []; }
+  if (tab === 'go' && !home && !search.list && !stack.length) render();
+}
+function nearbyView() {
+  loadAround();
+  if (!around?.list?.length) return null;
+  const wait_ = (x) => Math.max(0, Math.round((new Date(x.at) - Date.now()) / MIN));
+  return h('section', { class: 'cday-list near' }, h('h3', {}, h('span', {}, 'Autour de toi')), h('ul', {}, around.list.map((g) => ({ ...g, times: g.times.filter((x) => new Date(x.at) > Date.now() - 30000) })).filter((g) => g.times.length).slice(0, 10).map((g) => h('li', {}, h('span', { class: 'chain' }, h('span', { class: g.mode }, modeIcon(g.mode), g.line.slice(0, 9))), h('span', { class: 'txt' }, h('b', {}, g.to), h('small', {}, [g.stop, g.track && `quai ${g.track.replace(/^Pos\. /, '')}`].filter(Boolean).join(' · '))), h('span', { class: 'mins' }, h('b', { class: g.times[0].off ? 'warn' : null }, g.times[0].off ? 'supprimé' : `${wait_(g.times[0])} min`), g.times[1] && h('small', {}, `puis ${wait_(g.times[1])}`))))));
+}
+
+// ---- billets
+function viewDocs() {
+  const order = items(), at = (d) => { const n = order.findIndex((i) => i.id === d.item); return n < 0 ? 999 : n; };
+  const list = [...me.docs].sort((a, b) => at(a) - at(b));
+  return h('section', { class: 'panel' },
+    list.length ? h('ul', { class: 'rows' }, list.map((d) => {
+      const i = order.find((x) => x.id === d.item), date = i && `${i.day.slice(8)}.${i.day.slice(5, 7)}`;
+      return h('li', { class: i && endOf(i) < Date.now() ? 'done' : null },
+        h('button', { class: 'row', onclick: () => openDoc(d) }, badge(i || { type: 'ticket', title: '' }), h('span', { class: 'txt' }, h('b', {}, date && d.title.startsWith(date) ? d.title.slice(6) : d.title), i?.start && h('small', {}, `${date} · ${hm(i.start)}`))),
+        h('button', { class: 'dots', 'aria-label': `Options : ${d.title}`, onclick: () => docMenu(d) }, icon('more')));
+    })) : h('p', { class: 'empty' }, 'Aucun billet.'),
+    h('div', { class: 'acts' }, h('button', { class: 'line', onclick: () => ticketForm() }, 'Ajouter un billet')));
+}
+const docMenu = (d) => sheet(d.title, h('div', { class: 'menu' }, h('button', { class: 'danger', onclick: async () => {
+  if (!confirm(`Supprimer « ${d.title} » ?`)) return;
+  try { await api(`docs/${d.id}`, { method: 'DELETE' }); back(); await load(); } catch (e) { alert(e.message); }
+} }, 'Supprimer')));
+function ticketForm(item = '') {
+  const other = me.who === 'owner' ? 'partner' : 'owner';
+  const opt = (v, t, on) => h('option', { value: v, selected: on }, t);
+  sheet('Ajouter un billet', h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    const b = e.target.querySelector('button'); b.disabled = true;
+    try { await api('docs', { method: 'POST', body: new FormData(e.target) }); back(); await load(); } catch (err) { alert(err.message); b.disabled = false; }
+  } },
+  h('label', { for: 'f1' }, 'PDF ou image'), h('input', { id: 'f1', type: 'file', name: 'files', accept: 'application/pdf,image/png,image/jpeg,image/webp', required: true, multiple: true, onchange: (e) => { const n = e.target.form.title; if (!n.value && e.target.files[0]) n.value = e.target.files[0].name.replace(/\.\w+$/, '').replace(/[_-]+/g, ' ').slice(0, 120); } }),
+  h('label', { for: 'f2' }, 'Nom'), h('input', { id: 'f2', name: 'title', required: true, maxlength: 120 }),
+  h('label', { for: 'f3' }, 'Étape'), h('select', { id: 'f3', name: 'item' }, opt('', 'Aucune'), items().map((i) => opt(i.id, `${i.day.slice(8)}.${i.day.slice(5, 7)} ${i.title}`, i.id === item))),
+  tid === 'main' && PAIR.length > 1 && [h('label', { for: 'f4' }, 'Pour'), h('select', { id: 'f4', name: 'owner' }, opt(me.who, NAMES[me.who]), opt('both', both()), opt(other, NAMES[other]))],
+  h('button', { class: 'primary' }, 'Ajouter')));
+}
+
+// ---- étapes
+async function saveTrip(trip) {
+  try { await post('trip', trip, 'PUT'); back(); await load(); } catch (e) { alert(e.message); }
+}
+function stepForm() {
+  sheet('Ajouter une étape', h('form', { onsubmit: (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target)), at = (t) => `${f.day}T${t}`;
+    // Fuseau : celui de l'endroit où l'on se trouve à ce moment du voyage.
+    const zone = (t) => items().filter((i) => i.stop && i.type !== 'hotel' && i.stop.slice(0, 16) <= at(t)).sort((a, b) => new Date(a.stop) - new Date(b.stop)).at(-1)?.stop.slice(16) || items()[0]?.start?.slice(16) || '+01:00';
+    const item = { id: `x${Date.now().toString(36)}`, custom: true, type: 'plan', day: f.day, title: f.title.trim(), info: f.info.trim() ? f.info.trim().split('\n') : [] };
+    if (f.address.trim()) { item.address = f.address.trim(); item.info.unshift(item.address); }
+    if (f.time) item.start = at(f.time) + zone(f.time);
+    if (f.time && f.end > f.time) item.stop = at(f.end) + zone(f.time);
+    saveTrip({ checklist: [], ...me.trip, items: [...(me.trip?.items || []), item] });
+    day = f.day;
+  } },
+  h('label', { for: 's1' }, 'Titre'), h('input', { id: 's1', name: 'title', required: true, maxlength: 120 }),
+  h('label', { for: 's2' }, 'Date'), h('input', { id: 's2', name: 'day', type: 'date', required: true, value: day || today() }),
+  h('div', { class: 'two' }, h('div', {}, h('label', { for: 's3' }, 'Début'), h('input', { id: 's3', name: 'time', type: 'time' })), h('div', {}, h('label', { for: 's4' }, 'Fin'), h('input', { id: 's4', name: 'end', type: 'time' }))),
+  h('label', { for: 's5' }, 'Adresse'), h('input', { id: 's5', name: 'address', maxlength: 200 }),
+  h('label', { for: 's6' }, 'Notes'), h('textarea', { id: 's6', name: 'info', rows: 2 }),
+  h('button', { class: 'primary' }, 'Ajouter')));
+}
+const zipInput = h('input', { type: 'file', accept: '.zip,application/zip', hidden: true, onchange: async () => {
+  const file = zipInput.files[0]; zipInput.value = '';
+  if (!file) return;
+  const said = h('p', { class: 'said', role: 'status' }, 'Lecture…');
+  sheet('Import', said);
+  try {
+    const files = await unzip(file), read = async (n) => JSON.parse(await files.get(n).text());
+    if (!files.has('_import/trip.json')) throw new Error('Ce zip ne vient pas du carnet.');
+    await post('trip', await read('_import/trip.json'), 'PUT');
+    const docs = await read('_import/docs.json');
+    for (const [n, d] of docs.entries()) {
+      said.textContent = `${n + 1}/${docs.length}`;
+      const form = new FormData();
+      for (const k of ['id', 'owner', 'item', 'title']) form.append(k, d[k] || '');
+      for (const f of d.files) form.append('files', new File([files.get(f.path)], f.path.split('/').pop(), { type: f.type }));
+      await api('docs', { method: 'POST', body: form });
+    }
+    back(); day = null; await load();
+  } catch (e) { said.textContent = e.message; said.className = 'said warn'; }
+} });
+document.body.append(zipInput);
+const pickZip = () => zipInput.click();
+
+// ---- notifications
+let subscribed = false;
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+function pushState() {
+  if (me.guest) return 'none';
+  if (!('PushManager' in window) || !('Notification' in window)) return /iPhone|iPad/.test(navigator.userAgent) && !installed() ? 'install' : 'none';
+  return Notification.permission === 'denied' ? 'denied' : subscribed ? 'on' : 'ask';
+}
+async function register(test) {
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub && !test) return;
+  if (!sub) {
+    const { key } = await api('push');
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)) });
+  }
+  subscribed = true;
+  await post('push', { ...sub.toJSON(), test });
+}
+async function enablePush() {
+  if (pushState() === 'install') return alert('Sur iPhone : Partager, puis « Sur l’écran d’accueil ». Ouvre ensuite le carnet depuis son icône.');
+  if (pushState() === 'denied') return alert('Notifications bloquées pour ce site dans les réglages du téléphone.');
+  if ((await Notification.requestPermission()) !== 'granted') return render();
+  try { await register(true); } catch (e) { alert(e.message); }
+  render();
+}
+
+// ---- menu
+const mapPoints = () => {
+  const legs = items().filter((i) => i.path);
+  const first = legs[0]?.path[0], last = legs.at(-1)?.path.at(-1);
+  return [...legs.flatMap((i) => i.path).filter((p) => p !== first && p !== last), ...Object.values(me.geo || {}).filter((g) => g.lat).map((g) => [g.lat, g.lon])];
+};
+async function menu() {
+  if (me.guest) return sheet(me.name, h('p', { class: 'said' }, `Pour ajouter tes trajets, demande un code à ${NAMES[PAIR[0]]}.`), h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: unlockForm }, 'Entrer mon code')), h('div', { class: 'menu' }, h('button', { onclick: logout }, 'Se déconnecter')));
+  const note = h('small', {}, { on: 'Activées', ask: 'Activer', install: 'Activer', denied: 'Bloquées', none: 'Indisponibles' }[pushState()]);
+  const mapNote = h('small', {}, '');
+  const left = await carte.missing(mapPoints()).catch(() => 1);
+  mapNote.textContent = left ? 'Télécharger' : '✓';
+  const checks = (me.trip?.checklist || []).map((t, n) => {
+    const box = h('input', { type: 'checkbox', onchange: (e) => store(`tp-check-${me.who}-${n}`, e.target.checked ? '1' : '') });
+    box.checked = store(`tp-check-${me.who}-${n}`) === '1';
+    return h('label', { class: 'check' }, box, t);
+  });
+  sheet(me.name, h('div', { class: 'menu' },
+    h('button', { onclick: () => { if (pushState() === 'on') register(true).catch((e) => alert(e.message)); else enablePush().then(() => { note.textContent = pushState() === 'on' ? 'Activées' : 'Activer'; }); } }, 'Notifications', note),
+    h('button', { onclick: async (e) => {
+      const b = e.currentTarget; b.disabled = true;
+      try { await carte.download(mapPoints(), (n, all) => { mapNote.textContent = `${n}/${all}`; }); mapNote.textContent = '✓'; } catch (err) { mapNote.textContent = err.message; }
+      b.disabled = false;
+    } }, 'Carte hors ligne', mapNote),
+    checks.length > 0 && h('button', { onclick: () => sheet('À prendre', h('div', { class: 'menu' }, checks)) }, 'À prendre'),
+    !home && me.trip?.items.some((i) => i.type === 'train') && h('button', { onclick: carbonSheet }, 'CO₂ du voyage'),
+    !home && !me.viewer && h('button', { onclick: stepForm }, 'Ajouter une étape'),
+    !home && !me.viewer && h('button', { onclick: () => ticketForm() }, 'Ajouter un billet'),
+    !home && !me.viewer && tid !== 'main' && h('button', { onclick: tripForm }, 'Nom et partage du voyage'),
+    h('button', { onclick: settings }, 'Réglages')));
+}
+function passSetting() {
+  if (store('tp-pass') === 'raccourci') { store('tp-pass', 'store'); return settings(); }
+  const done = (v) => () => { store('tp-pass', v); back(); render(); };
+  sheet('Ouvrir Interrail directement', h('ol', { class: 'steps' }, h('li', {}, 'Touche « Créer le raccourci ».'), h('li', {}, 'Cherche l’action « Ouvrir l’app » et choisis Rail Planner.'), h('li', {}, 'Renomme le raccourci : Interrail.'), h('li', {}, 'Reviens ici et touche « C’est fait ».')),
+    h('div', { class: 'acts' }, h('a', { class: 'btn line', href: 'shortcuts://create-shortcut' }, 'Créer le raccourci'), h('button', { class: 'primary', onclick: done('raccourci') }, 'C’est fait')),
+    h('div', { class: 'menu' }, h('a', { href: 'https://apps.apple.com/app/id579547877', target: '_blank', rel: 'noopener noreferrer', onclick: done('store') }, h('span', {}, 'Passer par l’App Store'), icon('out'))));
+}
+async function settings() {
+  const rtt = h('small', {}, '…');
+  sheet('Réglages', h('div', { class: 'menu' },
+    h('button', { onclick: (e) => { store('tp-plans', apple() ? 'google' : 'apple'); e.currentTarget.querySelector('small').textContent = apple() ? 'Plans' : 'Google Maps'; } }, 'Ouvrir les adresses avec', h('small', {}, apple() ? 'Plans' : 'Google Maps')),
+    /iPhone|iPad|Mac/.test(navigator.userAgent) && h('button', { onclick: passSetting }, 'Ouvrir Interrail par', h('small', {}, store('tp-pass') === 'raccourci' ? 'Raccourci' : 'App Store')),
+    PAIR.includes(me.who) && h('button', { onclick: rttForm }, 'Realtime Trains', rtt),
+    tid === 'main' && !me.viewer && h('button', { onclick: pickZip }, 'Importer un zip'),
+    PAIR.includes(me.who) && h('button', { onclick: people }, 'Personnes', h('small', {}, String(Object.keys(NAMES).length))),
+    h('button', { onclick: () => newLink(me.who) }, 'Nouveau code pour moi'),
+    h('button', { onclick: quotaSheet }, 'Limites', h('small', {}, full().length ? 'Presque atteintes' : '✓')),
+    h('button', { onclick: logout }, 'Se déconnecter'),
+    !me.viewer && tid === 'main' && h('button', { class: 'danger', onclick: wipe }, 'Supprimer le voyage')));
+  if (PAIR.includes(me.who)) try { const { ok, set } = await api('rtt'); rtt.textContent = !set ? 'Sans clé' : ok ? '✓' : ok === false ? 'Clé refusée' : 'Sans réponse'; } catch (e) { rtt.textContent = e.message; }
+}
+function rttForm() {
+  sheet('Realtime Trains', h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    try { const r = await post('rtt', { token: e.target.token.value }); if (r.ok === false) alert('Clé refusée par Realtime Trains.'); settings(); } catch (err) { alert(err.message); }
+  } }, h('label', { for: 'r1' }, 'Nouvelle clé'), h('input', { id: 'r1', name: 'token', type: 'password', autocomplete: 'off', required: true }), h('button', { class: 'primary' }, 'Enregistrer')));
+}
+// ---- personnes : ajouter, donner un code, retirer
+async function people() {
+  let list; try { list = await api('people'); } catch (e) { return alert(e.message); }
+  const refresh = async () => { back(); await load(); people(); };
+  sheet('Personnes', h('div', { class: 'menu' }, list.map((p) => h('button', { onclick: () => person(p, refresh) }, h('span', {}, p.name), h('small', {}, p.role === 'guest' ? 'Invité' : p.id === me.who ? 'Toi' : 'Voyage commun'), icon('next')))),
+    h('form', { onsubmit: async (e) => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(e.target));
+      try { const r = await post('people', f); await load(); if (r.code) showCode(r.id, f.name, r.code, `${location.origin}/k/${r.code}`, false); else people(); } catch (err) { alert(err.message); }
+    } }, h('label', { for: 'g1' }, 'Prénom'), h('input', { id: 'g1', name: 'name', required: true, maxlength: 40, autocomplete: 'off' }), h('label', { for: 'g2' }, 'E-mail'), h('input', { id: 'g2', name: 'mail', type: 'email', required: true, maxlength: 200, autocomplete: 'off' }),
+    PAIR.length < 2 && [h('label', { for: 'g3' }, 'Accès'), h('select', { id: 'g3', name: 'role' }, h('option', { value: 'guest' }, 'Invité : lit le voyage commun'), h('option', { value: 'partner' }, 'Voyage avec moi : mêmes droits'))],
+    h('button', { class: 'primary' }, 'Ajouter'), h('p', { class: 'note' }, 'Un invité entre avec son adresse. Avec un code, il crée aussi ses propres voyages.')));
+}
+function person(p, done) {
+  sheet(p.name, h('div', { class: 'menu' }, h('button', { onclick: () => newLink(p.id) }, 'Créer un code'), p.id !== 'owner' && p.id !== me.who && h('button', { class: 'danger', onclick: async () => {
+    if (!confirm(`Retirer ${p.name}, ses billets et ses voyages ?`)) return;
+    try { await api('people', { method: 'DELETE', body: JSON.stringify({ id: p.id }) }); await done(); } catch (e) { alert(e.message); }
+  } }, 'Retirer')));
+}
+async function newLink(who) {
+  if (!confirm(who === me.who || PAIR.includes(who) ? `L’ancien code et les autres appareils de ${NAMES[who]} seront coupés. Continuer ?` : `Créer un code pour ${NAMES[who]} ? Un ancien code ne marchera plus.`)) return;
+  try {
+    const { code, link } = await post('access', { who }), guest = !PAIR.includes(who);
+    showCode(who, NAMES[who], code, link, guest);
+    if (who === me.who && subscribed) register().catch(() => {});
+  } catch (e) { alert(e.message); }
+}
+function showCode(who, name, code, link, guest) {
+  // Un invité est déjà connecté avec son adresse : il lui faut le code, pas le lien de connexion.
+  const what = guest ? { text: `Ton code : ${code}\nÀ saisir dans ⋯ › Entrer mon code\n${location.origin}/` } : { url: link };
+  sheet(`Code pour ${name}`, h('p', { class: 'code' }, code), h('p', { class: 'note' }, guest ? `Affiché une seule fois. ${name} le saisit dans ⋯ › Entrer mon code.` : 'Affiché une seule fois.'),
+    h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => (navigator.share ? navigator.share(what) : navigator.clipboard.writeText(what.text || link)).catch(() => {}) }, navigator.share ? `Envoyer à ${name}` : 'Copier')));
+}
+async function logout() {
+  if (!confirm('Se déconnecter et effacer les billets de cet appareil ?')) return;
+  try {
+    const sub = await (await navigator.serviceWorker?.ready)?.pushManager?.getSubscription();
+    if (sub) { await post('push', { endpoint: sub.endpoint }, 'DELETE'); await sub.unsubscribe(); }
+    await api('logout', { method: 'POST' });
+  } catch (e) { return alert(e.message); }
+  for (const k of [DATA, SHELL]) await caches.delete(k);
+  await carte.forget();
+  location.replace('/');
+}
+async function wipe() {
+  if (prompt('Billets, programme et dépenses seront effacés pour vous deux. Écris EFFACER pour confirmer.') !== 'EFFACER') return;
+  try { await post('wipe', { confirm: 'EFFACER' }); await carte.forget(); back(); day = null; await load(); } catch (e) { alert(e.message); }
+}
+$('#menu').onclick = () => me && menu();
+$('#hello').onclick = () => me?.trip && (tab === 'day' || tab === 'map') && calendar();
+
+// ---- carte
+function mapData() {
+  const list = onDay(day), lines = [], calls = [], stops = new Map();
+  for (const i of list) {
+    const track = me.tracks?.[i.id];
+    if (track?.calls) calls.push(...track.calls);
+    if (i.path) { lines.push(track?.line || i.path); [i.path[0], i.path.at(-1)].forEach((p, n) => stops.set(p.slice(0, 2).join(), [p[0], p[1], (n ? i.to : i.from) || p[2]])); }
+    const g = me.geo?.[i.id];
+    if (g?.lat) stops.set(`${g.lat},${g.lon}`, [g.lat, g.lon, i.title.split(/,| \(/)[0]]);
+  }
+  const all = [...stops.values()];
+  const on = items().find((i) => trainAt(i));
+  return { lines, calls, stops: all, me: pos, train: on && trainAt(on), focus: all };
+}
+async function viewMap(move) {
+  $('#mapview').style.setProperty('--head', `${$('header').offsetHeight}px`);
+  carte.mount($('#map'), true);
+  const view = mapData();
+  if (focus) { view.focus = focus; focus = null; }
+  try { await carte.show(view, move); } catch (e) { $('#map').replaceChildren(h('p', { class: 'empty' }, e.message)); }
+}
+$('#mapme').onclick = () => { if (pos) { carte.fit([pos]); if (Date.now() - posAt > 10000) askPosition(); } else { askPosition(); if (posError) alert('Position bloquée pour ce site dans les réglages du téléphone.'); } };
+$('#mapfit').onclick = () => carte.fit(mapData().focus);
+
+// ---- affichage
+let drawn = '', shown;
+function render() {
+  if (!me) return;
+  $('#home').hidden = home; $('nav').hidden = home; $('#cal').hidden = home; document.body.classList.toggle('athome', home);
+  if (home) return viewHome();
+  const list = days();
+  if (!list.includes(day)) day = list.length ? current() : null;
+  const plain = tab === 'docs' || tab === 'go' || tab === 'costs';
+  $('#days').hidden = !list.length || plain;
+  const long = (d) => new Intl.DateTimeFormat('fr-CH', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${d}T12:00Z`));
+  $('#hello').replaceChildren(plain ? { docs: 'Billets', go: 'Trajets', costs: 'Dépenses' }[tab] : day ? long(day) : me.title || 'Voyage');
+  const next = nextItem(), today_ = day ? onDay(day) : [];
+  top = next && today_.includes(next) ? next : (day === today() && today_.find((i) => i.type === 'hotel')) || null;
+  const color = tab === 'costs' ? '#1E5B45' : tab === 'go' ? '#0A5FCC' : tone(tab === 'docs' ? next : top || today_.find((i) => i.type === 'train') || today_[0]);
+  document.documentElement.style.setProperty('--c', color);
+  $('meta[name=theme-color]').content = color;
+  $('#days').replaceChildren(...list.map((d) => h('button', { class: [d === day && 'on', d === today() && 'today', d < today() && 'past'].filter(Boolean).join(' '), 'aria-pressed': String(d === day), 'aria-label': long(d), onclick: () => { day = d; render(); } },
+    new Intl.DateTimeFormat('fr-CH', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${d}T12:00Z`)).replace('.', ''), h('b', {}, String(Number(d.slice(8)))))));
+  for (const b of document.querySelectorAll('nav button')) { b.classList.toggle('on', b.dataset.tab === tab); b.toggleAttribute('aria-current', b.dataset.tab === tab); }
+  const onMap = tab === 'map', where = `${tab}${day}`, moved = where !== drawn;
+  drawn = where;
+  $('#mapview').hidden = !onMap; main.hidden = onMap;
+  if (onMap) return viewMap(moved || !!focus);
+  main.replaceChildren(...[{ docs: viewDocs, go: viewGo, costs: viewCosts, day: viewDay }[tab]()].flat(3).filter(Boolean));
+  // La chronologie s'ouvre sur l'étape en cours ; ce qui est passé reste au-dessus.
+  const key = top?.id, cur = tab === 'day' && $('.current');
+  if (moved || (tab === 'day' && key !== shown)) { scrollTo(0, 0); if (cur?.previousElementSibling) scrollTo(0, cur.getBoundingClientRect().top + scrollY - $('header').offsetHeight - 14); }
+  shown = key;
+}
+const go = (t) => { tab = t; home = false; render(); };
+$('#home').append(icon('home')); $('#home').onclick = () => { home = true; render(); scrollTo(0, 0); };
+$('#menu').append(icon('more')); $('#cal').append(icon('day')); $('#cal').onclick = () => me?.trip && calendar(); $('#mapme').append(icon('me')); $('#mapfit').append(icon('route'));
+// Glisser à gauche ou à droite change de jour.
+let from = null;
+main.addEventListener('touchstart', (e) => { from = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+main.addEventListener('touchend', (e) => {
+  if (!from || tab !== 'day') return;
+  const dx = e.changedTouches[0].clientX - from[0], dy = e.changedTouches[0].clientY - from[1], list = days();
+  if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+  const to = list[list.indexOf(day) - Math.sign(dx)];
+  if (to) { day = to; render(); }
+}, { passive: true });
+setInterval(() => { const el = $('#tick'); if (el && top && !document.hidden) el.textContent = countdown(top)[0]; }, 5000);
+for (const b of document.querySelectorAll('nav button')) b.prepend(icon({ day: 'today', map: 'map', docs: 'ticket', go: 'find', costs: 'money' }[b.dataset.tab]));
+for (const b of document.querySelectorAll('nav button')) b.onclick = () => { if (b.dataset.tab === 'day' && tab === 'day') day = current(); go(b.dataset.tab); };
+
+// ---- données
+async function syncFiles() {
+  const status = $('#offline');
+  if (!('caches' in window) || !navigator.serviceWorker) return;
+  const cache = await caches.open(DATA);
+  // Les billets de tous ses voyages, pas seulement ceux du voyage affiché.
+  const urls = me.files || me.docs.flatMap((d) => d.files.map((f) => f.url));
+  let ok = 0;
+  for (const url of urls) {
+    try {
+      if (!(await cache.match(new URL(url, location.origin).href))) {
+        const res = await fetch(url);
+        if (!res.ok || !res.headers.get('X-App')) throw 0;
+        await cache.put(url, res);
+      }
+      ok++;
+    } catch {}
+    status.textContent = `${ok}/${urls.length}`;
+  }
+  const wanted = new Set(urls.map((u) => new URL(u, location.origin).href));
+  for (const k of await cache.keys()) if (k.url.includes('/api/file/') && !wanted.has(k.url)) await cache.delete(k);
+  navigator.storage?.persist?.();
+  await Promise.race([navigator.serviceWorker.ready, new Promise((ok) => setTimeout(ok, 15000))]);
+  // Première ouverture : le service worker ne contrôle pas encore la page, on la range nous-mêmes.
+  const shell = await caches.open(SHELL);
+  for (const [c, url, header] of [[shell, '/', 'X-App-App'], [cache, '/api/me', 'X-App'], ...(me.trips || []).filter((x) => x.id !== 'main' && x.stop >= today()).map((x) => [cache, `/api/me?t=${x.id}`, 'X-App'])]) {
+    if (await c.match(url)) continue;
+    try { const res = await fetch(url, { cache: 'no-store' }); if (res.ok && res.headers.get(header)) await c.put(url, res); } catch {}
+  }
+  let whole = !!(await cache.match('/api/me'));
+  for (const f of ['', 'app.js', 'map.js', 'calc.js', 'zip.js', 'app.css', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/maplibre.js']) if (!(await shell.match(`/${f}`))) whole = false;
+  const all = whole && ok === urls.length;
+  status.textContent = !urls.length ? '' : all ? 'Hors ligne ✓' : `${ok}/${urls.length} hors ligne`;
+  status.className = all ? 'ok' : 'bad';
+}
+function use(data) {
+  me = data; NAMES = me.names; PAIR = me.pair;
+  document.body.dataset.who = me.who;
+  // En visite : pas de billets ni de dépenses.
+  for (const b of document.querySelectorAll('nav button')) b.hidden = (!!me.viewer && /docs|costs/.test(b.dataset.tab)) || ((tid !== 'main' || PAIR.length < 2) && b.dataset.tab === 'costs');
+  if ($(`nav button[data-tab=${tab}]`)?.hidden) tab = 'day';
+  render();
+}
+async function load() {
+  const asked = tid, res = await fetch(`/api/${withTrip('me')}`, { headers: { 'X-App': '1' } });
+  // Voyage effacé ou plus partagé : retour à l'accueil.
+  if (res.status === 404 && tid !== 'main') { tid = 'main'; store('tp-voyage', 'main'); home = true; return load(); }
+  if (res.status === 401) { location.reload(); return; }
+  if (!res.ok || !res.headers.get('X-App')) throw new Error('Pas de réseau');
+  const data = await res.json();
+  if (asked !== tid) return;
+  use(data);
+  if (queue().length) flush().then(load).catch(() => {});
+  await syncFiles();
+}
+// ---- limites des services. Au-delà de 70 %, on prévient ; le serveur ralentit les invités, puis « partner », et garde la fin pour « owner ».
+let quota = [], quotaAt = 0;
+async function loadQuota() {
+  if (!navigator.onLine || Date.now() - quotaAt < 5 * MIN) return;
+  quotaAt = Date.now();
+  try { quota = await api('quota'); } catch {}
+}
+const full = () => quota.filter((q) => q.until > Date.now() && q.used >= q.max * 0.7);
+function quotaBar() {
+  const list = full();
+  if (!list.length) return null;
+  const q = list[0], slow = q.used >= q.cap;
+  return h('button', { class: 'ask quota', onclick: quotaSheet }, icon('bell'), h('span', {}, `${q.name} : ${slow ? 'limite atteinte' : 'limite bientôt atteinte'}`, h('small', { class: 'sub' }, slow ? `Dernières infos connues jusqu’à ${hhmm(q.until)}` : me.who === 'owner' ? 'Tu restes prioritaire' : `Mises à jour ralenties jusqu’à ${hhmm(q.until)}`)), icon('next'));
+}
+async function quotaSheet() {
+  quotaAt = 0; await loadQuota();
+  sheet('Limites', h('ul', { class: 'legs-eco' }, quota.map((q) => { const n = q.until > Date.now() ? Math.min(100, Math.round((100 * q.used) / q.max)) : 0, bar = h('i', {}); bar.style.width = `${Math.max(1, n)}%`; bar.style.background = n >= 70 ? '#C4231B' : '#1E5B45'; return h('li', {}, h('span', {}, q.name), h('b', {}, `${n} %`), bar); })), h('p', { class: 'note' }, `Par heure, et par jour pour le serveur. ${NAMES.owner} est prioritaire.`));
+}
+let slowAt = 0;
+async function refreshLive() {
+  if (!me?.trip || document.hidden) return;
+  const now = Date.now();
+  loadHere();
+  await loadQuota();
+  // Serveur chargé : les autres téléphones ne demandent plus que toutes les 10 min.
+  if (me.who !== 'owner' && full().some((q) => q.id === 'cf')) { if (now - slowAt < 10 * MIN) return; slowAt = now; }
+  if (navigator.onLine) for (const i of items().filter((i) => i.live && new Date(i.start) - now < 24 * 60 * MIN && endOf(i) > now)) {
+    if (new Date(i.start) - now > 180 * MIN && live[i.id]?.at > now - 30 * MIN) continue;
+    try { live[i.id] = { ...(await api(`live/${i.id}`)), at: now }; } catch {}
+  }
+  if (top && startOf(top) - now < 180 * MIN) await loadRame(top);
+  if (tab === 'day' && !stack.length) render();
+}
+
+(async () => {
+  // Affichage immédiat depuis le téléphone, puis mise à jour.
+  tid = store('tp-voyage') || 'main';
+  if (!/^(main|[a-z0-9]{8,20})$/.test(tid)) tid = 'main';
+  const saved = await caches?.match(`/api/${withTrip('me')}`).catch(() => null);
+  if (saved) use(await saved.json());
+  if (navigator.serviceWorker) {
+    // Nouvelle version installée : la page se recharge une fois.
+    if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { if (!stack.length) location.reload(); }, { once: true });
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+  }
+  try { await load(); } catch (e) { if (!me) { $('#offline').textContent = e.message; $('#offline').className = 'bad'; } else await syncFiles(); }
+  if (!me) return;
+  if ('Notification' in window && Notification.permission === 'granted') await register().catch(() => {});
+  askPosition();
+  render();
+  refreshLive();
+  setInterval(refreshLive, MIN);
+  setInterval(freshWay, MIN);
+  let seen = today();
+  addEventListener('online', () => load().catch(() => {}));
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (seen !== today()) { seen = today(); day = current(); }
+    if (!stack.length) { render(); load().catch(() => {}); }
+    // Position peut-être ancienne : grisée tant que la nouvelle n'est pas là.
+    if (!posError) { if (pos) { posAt = Math.min(posAt, Date.now() - FAR); carte.locate(pos, true); } askPosition(); }
+    refreshLive();
+  });
+})();

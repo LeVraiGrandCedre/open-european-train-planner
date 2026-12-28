@@ -1,0 +1,11 @@
+# Third-party material
+
+| What | Where | License |
+| --- | --- | --- |
+| MapLibre GL JS | `public/vendor/maplibre*` | BSD-3-Clause, see `maplibre-LICENSE.txt` |
+| PDF.js (Mozilla) | `public/vendor/pdf*.mjs` | Apache-2.0 |
+| Archivo (Omnibus-Type) | `public/vendor/archivo*.woff2` | SIL Open Font License 1.1 |
+| High-speed lines, Eurostar track | `src/highspeed-lines.js`, `scripts/high-speed-lines/eurostar.json` | © OpenStreetMap contributors, ODbL 1.0 |
+
+The app queries these services at run time. Their own terms apply to you when you host it:
+[transport.opendata.ch](https://transport.opendata.ch), [SNCF open data](https://transport.data.gouv.fr/datasets/horaires-sncf), Eurostar GTFS-RT, [Realtime Trains](https://api-portal.rtt.io) (your own key), [Transitous](https://transitous.org), [OpenFreeMap](https://openfreemap.org), [MET Norway](https://api.met.no), [Photon](https://photon.komoot.io), [Frankfurter](https://frankfurter.dev), Coinbase and Kraken (exchange rates).

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "train-planner",
+  "main": "dist/src/index.js",
+  "compatibility_date": "2026-11-01",
+  // The Worker answers every request: no file is reachable without its checks.
+  "assets": { "directory": "dist/public", "binding": "ASSETS", "run_worker_first": true },
+  // Replace database_id with the one printed by: npx wrangler d1 create train-planner
+  "d1_databases": [{ "binding": "DB", "database_name": "train-planner", "database_id": "00000000-0000-0000-0000-000000000000" }],
+  // npx wrangler r2 bucket create train-planner
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "train-planner" }],
+  // One Durable Object wakes up every minute during a trip to send notifications.
+  "durable_objects": { "bindings": [{ "name": "CLOCK", "class_name": "PlannerClock" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PlannerClock"] }],
+  "triggers": { "crons": ["*/10 * * * *"] },
+  "observability": { "enabled": true }
+}

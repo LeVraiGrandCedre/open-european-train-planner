@@ -1,0 +1,222 @@
+// Calculs du carnet, sans page ni réseau : les mêmes fonctions sont vérifiées par tools/tests-voyage.
+export const MIN = 60000;
+export const hm = (s) => s?.slice(11, 16);
+export const plus = (d, n) => new Date(Date.parse(`${d}T12:00Z`) + n * 864e5).toISOString().slice(0, 10);
+// Décale une heure écrite « HH:MM » de n minutes, en restant sur 24 h.
+export function shift(time, n) {
+  const [a, b] = time.split(':').map(Number), t = (((a * 60 + b + n) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+}
+export function span(ms) {
+  const m = Math.max(0, Math.round(ms / MIN));
+  return m < 60 ? `${m} min` : m < 2880 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${Math.floor(m / 1440)} jours`;
+}
+// Écart de fuseau entre deux instants écrits avec leur décalage, en minutes.
+export function zoneGap(a, b) {
+  const off = (s) => { const m = s?.match(/([+-])(\d\d):(\d\d)$/); return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : null; };
+  const x = off(a), y = off(b);
+  return x == null || y == null ? 0 : y - x;
+}
+
+// ---- programme
+export const sorted = (items) => [...items].sort((a, b) => a.day.localeCompare(b.day) || (a.start ? +new Date(a.start) : Infinity) - (b.start ? +new Date(b.start) : Infinity) || 0);
+export function dayList(items) {
+  const all = items.flatMap((i) => [i.day, i.type !== 'hotel' && i.start && i.stop ? i.stop.slice(0, 10) : i.day]).sort(), out = [];
+  if (all.length) for (let d = all[0]; d <= all.at(-1) && out.length < 60; d = plus(d, 1)) out.push(d);
+  return out;
+}
+// Un train de nuit apparaît aussi le matin de l'arrivée ; un hôtel, chaque soir du séjour, en dernier.
+export function onDay(items, d) {
+  const list = sorted(items).filter((i) => i.day === d || (i.stop && i.day < d && (i.type === 'hotel' ? i.stop.slice(0, 10) > d : i.type === 'train' && i.stop.slice(0, 10) === d)));
+  return [...list.filter((i) => i.type === 'train' && i.day < d), ...list.filter((i) => i.type !== 'hotel' && i.day === d), ...list.filter((i) => i.type === 'hotel')];
+}
+
+// ---- lieux
+export function vector([a, b], [c, d]) {
+  const r = Math.PI / 180, x = (d - b) * r * Math.cos((a + c) / 2 * r), y = (c - a) * r;
+  return { km: Math.hypot(x, y) * 6371, deg: (Math.atan2(x, y) / r + 360) % 360 };
+}
+export const DIRS = ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-ouest', 'ouest', 'nord-ouest'];
+export const dir = (deg) => DIRS[Math.round(deg / 45) % 8];
+// Virgule ou point selon la langue de l'interface.
+export const COMMA = 'décimale ,'.at(-1);
+export const far = (km) => (km < 0.995 ? `${Math.round(km * 100) * 10} m` : `${km.toFixed(1).replace('.', COMMA)} km`);
+// ---- où en est le train, d'après l'horaire ou le GPS
+export function kms(line) { const out = [0]; for (let n = 1; n < line.length; n++) out.push(out[n - 1] + vector(line[n - 1], line[n]).km); return out; }
+// Point de la ligne le plus proche de p, à partir du kilomètre « min » : kilomètre et écart à la voie.
+export function project(line, cum, p, min = 0) {
+  let best = { km: min, off: Infinity };
+  const kx = Math.cos((p[0] * Math.PI) / 180);
+  for (let n = 1; n < line.length; n++) {
+    if (cum[n] < min) continue;
+    const [a, b] = [line[n - 1], line[n]], dx = (b[1] - a[1]) * kx, dy = b[0] - a[0], len = dx * dx + dy * dy;
+    let u = len ? Math.max(0, Math.min(1, ((p[1] - a[1]) * kx * dx + (p[0] - a[0]) * dy) / len)) : 0;
+    if (cum[n] > cum[n - 1]) u = Math.max(u, (min - cum[n - 1]) / (cum[n] - cum[n - 1]));
+    const off = vector(p, [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])]).km;
+    if (off < best.off) best = { km: cum[n - 1] + u * (cum[n] - cum[n - 1]), off };
+  }
+  return best;
+}
+export function pointAt(line, cum, km) {
+  if (km <= 0) return line[0];
+  const n = cum.findIndex((x) => x >= km);
+  if (n < 1) return line.at(-1);
+  const u = cum[n] > cum[n - 1] ? (km - cum[n - 1]) / (cum[n] - cum[n - 1]) : 0;
+  return [0, 1].map((k) => line[n - 1][k] + u * (line[n][k] - line[n - 1][k]));
+}
+// Départ, arrêts et arrivée avec leur instant et leur kilomètre. Les arrêts n'ont qu'une heure locale : le jour se déduit de l'ordre.
+export function timeline(i, track, depLate = 0, arrLate = 0) {
+  const line = track.line, cum = kms(line), t0 = Date.parse(i.start), t1 = Date.parse(i.stop), uk = (p) => p[0] > 49.9 && p[1] < 1.45;
+  const zone = (p) => (uk(p) === uk(line[0]) ? i.start : i.stop).slice(16);
+  const out = [{ name: i.from, time: hm(i.start), at: t0 + depLate * MIN, km: 0 }];
+  let last = t0, km = 0;
+  for (const [name, lat, lon, leave, come] of track.calls || []) {
+    const time = come || leave;
+    let at = Date.parse(`${i.start.slice(0, 10)}T${time}${zone([lat, lon])}`) - 864e5;
+    while (at < last) at += 864e5;
+    if (!(at <= t1)) continue;
+    last = at; km = project(line, cum, [lat, lon], km).km;
+    // L'arrivée fait foi pour l'arrêt ; le train repart « stay » plus tard.
+    const stay = come && leave !== come ? (((Date.parse(`2000-01-01T${leave}Z`) - Date.parse(`2000-01-01T${come}Z`)) / MIN + 1440) % 1440) * MIN : 0;
+    if (at + stay <= t1) last = at + stay;
+    out.push({ name, time, at: at + arrLate * MIN, km, ...(stay && at + stay <= t1 ? { dep: leave, stay } : {}) });
+  }
+  out.push({ name: i.to, time: hm(i.stop), at: t1 + arrLate * MIN, km: cum.at(-1) });
+  for (let n = 1; n < out.length; n++) out[n].at = Math.max(out[n].at, out[n - 1].at);
+  return { stops: out, cum, marks: pace(out, track.fast || []) };
+}
+// Entre deux arrêts, le train ne roule pas à vitesse égale : une ligne à grande vitesse se parcourt plus vite que le reste.
+function pace(stops, fast) {
+  const marks = [stops[0]];
+  for (let n = 1; n < stops.length; n++) {
+    const b = stops[n], a = { km: stops[n - 1].km, at: Math.min(b.at, stops[n - 1].at + (stops[n - 1].stay || 0)) }, cuts = [a.km, ...fast.flat().filter((x, k) => k % 3 < 2 && x > a.km && x < b.km), b.km].sort((x, y) => x - y);
+    const cost = cuts.slice(1).map((k, m) => { const mid = (k + cuts[m]) / 2, f = fast.find(([x, y]) => mid >= x && mid <= y); return (k - cuts[m]) / (f ? f[2] * 0.88 : 125); }), sum = cost.reduce((x, y) => x + y, 0);
+    if (stops[n - 1].stay) marks.push(a);
+    let done = 0;
+    cost.slice(0, -1).forEach((c, m) => { done += c; marks.push({ km: cuts[m + 1], at: a.at + (sum ? done / sum : 0) * (b.at - a.at) }); });
+    marks.push(b);
+  }
+  return marks;
+}
+// Passages à grande vitesse : entrée, sortie, vitesse maximale de la ligne.
+export const fastRuns = (r, fast) => (fast || []).map(([a, b, v]) => ({ a, b, v, from: timeAt(r.marks, a), to: timeAt(r.marks, b) }));
+// Heure affichée à un endroit du trajet : celle du pays traversé, comme pour les arrêts.
+export function timeThere(i, line, p, ms) {
+  const uk = (q) => q[0] > 49.9 && q[1] < 1.45, z = (uk(p) === uk(line[0]) ? i.start : i.stop).slice(16), off = /^[+-]/.test(z) ? (z[0] === '-' ? -1 : 1) * (+z.slice(1, 3) * 60 + +z.slice(4, 6)) : 0;
+  return new Date(ms + off * MIN).toISOString().slice(11, 16);
+}
+// Kilomètre atteint à l'instant « now », et l'inverse : instant prévu à un kilomètre.
+const mix = (list, x, from, to) => {
+  if (x <= list[0][from]) return list[0][to];
+  if (x >= list.at(-1)[from]) return list.at(-1)[to];
+  const n = list.findLastIndex((s) => s[from] <= x), a = list[n], b = list[n + 1];
+  return b[from] > a[from] ? a[to] + ((x - a[from]) / (b[from] - a[from])) * (b[to] - a[to]) : b[to];
+};
+export const kmAt = (stops, now) => mix(stops, now, 'at', 'km');
+export const timeAt = (stops, km) => mix(stops, km, 'km', 'at');
+
+// ---- places réservées chez ČD : remboursées en entier jusqu'à 15 min avant le départ PRÉVU du train réservé, retard ou pas.
+const FREE = 15 * MIN;
+// Retard d'un tronçon au départ. Un train choisi parce qu'il était déjà en retard part « avant » l'arrivée du précédent
+// si l'on s'en tient à l'horaire : sans nouvelle du direct, on garde alors le retard connu lors de l'ajout.
+export const legLate = (rides, n, known) => known ?? (n > 0 && Date.parse(rides[n].start) < Date.parse(rides[n - 1].stop) ? rides[n].depDelay || 0 : 0);
+// État d'une réservation « de secours » (train suivant) ou « place » par rapport au tronçon qu'elle concerne.
+export function resState(item, r, live, now) {
+  const rides = (item.legs || []).filter((l) => l.mode !== 'walk'), legs = rides.length ? rides : [{ start: item.start, stop: item.stop }], n = Math.min(r.leg || 0, legs.length - 1);
+  const at = (k) => live?.legs?.[k] || (k === 0 && !live?.legs ? { dep: live?.depDelay, arr: legs.length === 1 ? live?.arrDelay : null, cancelled: live?.cancelled } : null);
+  const me = at(n), before = n > 0 ? at(n - 1) : null, limit = Date.parse(r.start) - FREE;
+  const dep = Date.parse(legs[n].start) + legLate(legs, n, me?.dep) * MIN, come = n > 0 ? Date.parse(legs[n - 1].stop) + (before?.arr || 0) * MIN : null;
+  const off = !!me?.cancelled || !!before?.cancelled, missed = come != null && before?.arr != null && come > dep - 2 * MIN;
+  return { limit, dep, late: me?.dep ?? null, sure: me?.dep != null, off, missed, gone: now >= dep + 2 * MIN, open: now < limit && !r.off, train: legs[n].line || item.title };
+}
+
+// ---- CO2, en kg par personne. Facteurs en g/km, fabrication ou amont compris quand il est publié :
+// TGV 3,1 (SNCF Voyageurs 2026) ; Eurostar 11,35 et rail britannique 39,9 (gouvernement britannique 2026) ; autre train 27,7 (TER, ADEME).
+// Avion 125,8 (court-courrier économique, gouvernement britannique 2026, traînées comprises) : le plus prudent des chiffres publiés.
+const PLANE = 125.76;
+const railFactor = (i) => (/lyria|tgv|ouigo/i.test(i.title) ? 3.1 : /eurostar/i.test(i.title) ? 11.35 : i.path?.[0]?.[0] > 49.9 && i.path[0][1] < 1.45 ? 39.89 : 27.7);
+export function carbon(i, track) {
+  if (i.type !== 'train' || !(track?.line || i.path)) return null;
+  const line = track?.line || i.path, km = kms(line).at(-1) * (track?.line ? 1 : 1.2), straight = vector(line[0], line.at(-1)).km;
+  return { km, train: (km * railFactor(i)) / 1000, plane: straight >= 300 ? (straight * PLANE) / 1000 : null };
+}
+// Tracé encodé (format « polyline ») vers une liste de [latitude, longitude].
+export function decode(points, precision = 6) {
+  const out = [], k = 10 ** precision;
+  let i = 0, lat = 0, lon = 0;
+  const next = () => { let r = 0, s = 0, b; do { b = points.charCodeAt(i++) - 63; r += (b & 31) * 2 ** s; s += 5; } while (b >= 32); return r % 2 ? -(r + 1) / 2 : r / 2; };
+  while (i < points.length) { lat += next(); lon += next(); out.push([lat / k, lon / k]); }
+  return out;
+}
+
+// ---- dépenses. Tout se calcule en centimes entiers : aucun arrondi ne se perd.
+export const cents = (n) => Math.round(n * 100);
+export const chf = (n) => n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, '’');
+// Solde du point de vue de « who », en francs. Positif : l'autre lui doit de l'argent.
+export function balance(costs, who) {
+  let half = 0; // demi-centimes, pour partager un centime impair sans le perdre
+  for (const c of costs) {
+    const theirs = c.split === 'both' ? cents(c.chf) : c.split === c.payer ? 0 : 2 * cents(c.chf);
+    half += c.payer === who ? theirs : -theirs;
+  }
+  return (Math.sign(half) * Math.floor(Math.abs(half) / 2)) / 100 || 0;
+}
+// Ce que le voyage coûte en tout et à chacun, versements exclus. Les deux parts font toujours le total.
+export const isTransfer = (c) => c.cat === 'versement' || (!c.cat && c.title === 'Remboursement');
+export function shares(costs, who) {
+  let total = 0, half = 0;
+  for (const c of costs) {
+    if (isTransfer(c)) continue;
+    total += cents(c.chf);
+    half += c.split === 'both' ? cents(c.chf) : c.split === who ? 2 * cents(c.chf) : 0;
+  }
+  const mine = who === 'partner' ? Math.floor(half / 2) : Math.ceil(half / 2);
+  return { total: total / 100, mine: mine / 100, other: (total - mine) / 100 };
+}
+// Montant en francs quand aucun nouveau cours n'est nécessaire, sinon null. Corriger un intitulé ne change pas le cours déjà appliqué.
+export function keptChf(c, old) {
+  if (c.currency === 'CHF') return c.amount;
+  if (c.chf > 0 && (c.fixed ?? true)) return cents(c.chf) / 100;
+  if (!old || old.fixed || old.currency !== c.currency || old.day !== c.day) return null;
+  return old.amount === c.amount ? old.chf : cents((c.amount * old.chf) / old.amount) / 100;
+}
+// Catégorie devinée d'après l'intitulé ; elle reste modifiable.
+const GUESS = [
+  ['courses', /\b(courses|super ?march|supermarket|tesco|sainsbury|co-?op|lidl|aldi|migros|denner|carrefour|monoprix|franprix|pharmac|boots|m&s|waitrose|spar)/],
+  ['logement', /\b(hotel|hostel|auberge|airbnb|chambre|logement|nuits?\b|b&b|consigne)/],
+  ['transport', /\b(train|bus|metro|tube|taxi|uber|bolt|rer|tram|ferry|interrail|eurostar|lyria|tgv|sleeper|lner|scotrail|avanti|ember|oyster|tfl|navigo|parking|essence|location de voiture|reservation)/],
+  ['repas', /\b(resto|restaurant|repas|dejeuner|diner|petit-?dej|brunch|pub|bar\b|biere|pinte|pint|cafe|coffee|the\b|snack|sandwich|pizza|burger|fish|curry|pret\b|greggs|boulangerie|glace|whisky|apero|kebab|nando)/],
+  ['sorties', /\b(musee|museum|gallery|galerie|entree|visite|concert|theatre|cinema|spectacle|chateau|castle|distillerie|distillery|tour\b|excursion|expo|billets?\b|tickets?\b)/],
+];
+export const CATS = ['transport', 'logement', 'repas', 'courses', 'sorties', 'divers'];
+export function guess(title) {
+  const t = String(title || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return GUESS.find(([, r]) => r.test(t))?.[0] || 'divers';
+}
+// Liste groupée : aujourd'hui et jours du voyage du plus récent au plus ancien, puis ce qui est daté plus tard, puis l'avant-départ.
+export function costGroups(costs, today, start) {
+  const out = new Map(), at = (c) => (c.day > today ? 'plus-tard' : start && c.day < start && c.day !== today ? 'avant' : c.day);
+  for (const c of [...costs].sort((a, b) => b.day.localeCompare(a.day))) out.set(at(c), [...(out.get(at(c)) || []), c]);
+  const rank = (k) => (k === 'avant' ? 2 : k === 'plus-tard' ? 1 : 0);
+  if (out.has('plus-tard')) out.get('plus-tard').reverse();
+  return [...out].sort(([a], [b]) => rank(a) - rank(b)).map(([key, list]) => ({ key, list, sum: list.reduce((n, c) => n + (isTransfer(c) ? 0 : cents(c.chf)), 0) / 100 }));
+}
+export const parseAmount = (x) => Number(String(x ?? '').replace(/[’'\s]/g, '').replace(',', '.'));
+
+// ---- météo d'un jour : les villes où l'on passe, sans doublon à moins de 25 km, la ville du soir en dernier.
+export function weatherPlaces(items, geo, d) {
+  const out = [];
+  const add = (p, name) => {
+    if (!p || !name) return;
+    const n = out.findIndex((x) => vector(x.p, p).km < 25);
+    if (n >= 0) out.push({ ...out.splice(n, 1)[0] }); else out.push({ p, name });
+  };
+  const city = (s) => String(s || '').replace(/ \(.*/, '').replace(/^London\b.*/, 'Londres').replace(/^Edinburgh\b.*/, 'Édimbourg').replace(/^(Paris|Glasgow)\b.*/, '$1').trim();
+  for (const i of onDay(items, d)) {
+    if (i.type === 'train' && i.path && i.from) { if (i.day === d && !out.length) add(i.path[0], city(i.from)); if (i.stop?.slice(0, 10) === d) add(i.path.at(-1), city(i.to)); }
+    const g = geo?.[i.id];
+    if (g?.lat) add([g.lat, g.lon], city(i.title.split(',').at(-1)));
+  }
+  return out.slice(-4);
+}
+export const spot = ([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`;

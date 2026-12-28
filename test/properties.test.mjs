@@ -1,0 +1,294 @@
+// Tests par propriétés : au lieu d'exemples choisis, chaque règle est vérifiée sur des milliers de cas tirés au hasard.
+// En cas d'échec, fast-check réduit au plus petit contre-exemple. Lancer : npm i && npm test
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fc from 'fast-check';
+import * as calc from '../public/calc.js';
+import { unzip } from '../public/zip.js';
+import { local, thin } from '../src/routes.js';
+import { fields, matchTrip } from '../src/live.js';
+import { resNotes, plan, eve, clock, legsToTrace } from '../src/notify.js';
+import { daily, zoneOf } from '../src/weather.js';
+import { seal, goodEndpoint } from '../src/push.js';
+import { sane } from '../src/costs.js';
+import * as store from '../src/store.js';
+
+const RUNS = Number(process.env.RUNS || 3000), MIN = 60000;
+const check = (prop, n = RUNS) => fc.assert(prop, { numRuns: n });
+const close = (a, b, e) => assert.ok(Math.abs(a - b) <= e, `${a} ≠ ${b}`);
+
+// ================================================= dépenses
+const cost = fc.record({ chf: fc.integer({ min: 1, max: 5_000_000 }).map((n) => n / 100), payer: fc.constantFrom('owner', 'partner'), split: fc.constantFrom('both', 'owner', 'partner') });
+const costs = fc.array(cost, { maxLength: 60 });
+test('dépenses : ce que l’un doit est exactement ce que l’autre attend', () => check(fc.property(costs, (c) => { assert.equal(calc.balance(c, 'owner') + calc.balance(c, 'partner'), 0); })));
+test('dépenses : l’ordre de saisie ne change rien', () => check(fc.property(costs, (c) => { assert.equal(calc.balance(c, 'owner'), calc.balance([...c].reverse(), 'owner')); })));
+test('dépenses : régler le solde remet à zéro', () => check(fc.property(costs, (c) => {
+  const s = calc.balance(c, 'owner'); if (!s) return;
+  const pay = { chf: Math.abs(s), payer: s > 0 ? 'partner' : 'owner', split: s > 0 ? 'owner' : 'partner' };
+  assert.equal(calc.balance([...c, pay], 'owner'), 0);
+})));
+test('dépenses : solde identique à un calcul exact en entiers, au demi-centime près', () => check(fc.property(costs, (c) => {
+  let paid = 0n, owed = 0n; for (const x of c) { const n = BigInt(Math.round(x.chf * 100)) * 2n; if (x.payer === 'owner') paid += n; owed += x.split === 'both' ? n / 2n : x.split === 'owner' ? n : 0n; }
+  close(calc.balance(c, 'owner'), Number(paid - owed) / 200, 0.0050001);
+})));
+test('dépenses : une dépense payée pour soi ne change pas le solde', () => check(fc.property(costs, cost, (c, x) => { assert.equal(calc.balance([...c, { ...x, split: x.payer }], 'owner'), calc.balance(c, 'owner')); })));
+test('montants : affichage puis relecture redonnent le même nombre', () => check(fc.property(fc.integer({ min: 0, max: 1e9 }), (n) => { assert.equal(calc.parseAmount(calc.chf(n / 100)), n / 100); assert.equal(calc.parseAmount(calc.chf(n / 100).replace('.', ',')), n / 100); })));
+
+const day = fc.integer({ min: 0, max: 90 }).map((n) => calc.plus('2026-10-18', n));
+const full = fc.tuple(cost, day, fc.constantFrom(...calc.CATS, 'versement', null)).map(([c, d, cat]) => ({ ...c, day: d, cat, title: 'x' }));
+test('dépenses : les deux parts font exactement le total, versements exclus', () => check(fc.property(fc.array(full, { maxLength: 60 }), (l) => {
+  const a = calc.shares(l, 'owner'), b = calc.shares(l, 'partner'); assert.equal(a.total, b.total); assert.equal(calc.cents(a.mine) + calc.cents(b.mine), calc.cents(a.total)); assert.equal(a.other, b.mine);
+  assert.deepEqual(calc.shares(l.filter((c) => c.cat !== 'versement'), 'partner'), b);
+})));
+test('dépenses : payé moins part vaut le solde, au centime près', () => check(fc.property(fc.array(full.filter((c) => c.cat !== 'versement'), { maxLength: 60 }), fc.constantFrom('owner', 'partner'), (l, w) => {
+  const paid = l.filter((c) => c.payer === w).reduce((n, c) => n + calc.cents(c.chf), 0); assert.ok(Math.abs(paid - calc.cents(calc.shares(l, w).mine) - calc.cents(calc.balance(l, w))) <= 1);
+})));
+test('dépenses : le groupement ne perd rien, et la somme des groupes fait le total', () => check(fc.property(fc.array(full, { maxLength: 60 }), day, (l, t) => {
+  const g = calc.costGroups(l, t, '2026-12-08'); assert.equal(g.flatMap((x) => x.list).length, l.length); assert.equal(new Set(g.map((x) => x.key)).size, g.length);
+  assert.equal(g.reduce((n, x) => n + calc.cents(x.sum), 0), calc.cents(calc.shares(l, 'partner').total)); const d = g.map((x) => x.key).filter((k) => k.length === 10); assert.deepEqual(d, [...d].sort().reverse());
+})));
+test('cours : corriger une dépense garde son cours, un montant débité saisi à la main prime', () => check(fc.property(cost, fc.integer({ min: 1, max: 1e6 }), fc.integer({ min: 1, max: 1e6 }), (c, a, b) => {
+  const old = { amount: a / 100, currency: 'GBP', day: '2026-12-08', chf: c.chf, fixed: 0 }, next = { ...old, chf: undefined, fixed: false };
+  assert.equal(calc.keptChf(next, old), old.chf); close(calc.keptChf({ ...next, amount: b / 100 }, old), (b * old.chf) / a, 0.0051 + 1e-9 * b * old.chf / a);
+  assert.equal(calc.keptChf({ ...next, day: '2026-12-09' }, old), null); assert.equal(calc.keptChf({ ...next, currency: 'EUR' }, old), null); assert.equal(calc.keptChf(next, { ...old, fixed: 1 }), null);
+  assert.equal(calc.keptChf({ ...next, chf: b / 100, fixed: true }, old), b / 100); assert.equal(calc.keptChf({ ...next, currency: 'CHF' }, old), a / 100);
+})));
+test('cours : une valeur aberrante est toujours écartée', () => check(fc.property(fc.double({ min: 0.5, max: 2, noNaN: true }), fc.double({ min: -0.5, max: 0.5, noNaN: true }), (r, e) => { if (Math.abs(Math.abs(e) - 0.04) < 1e-6) return; assert.equal(sane({ GBP: r * (1 + e), EUR: r }, { GBP: r, EUR: r }), Math.abs(e) < 0.04); for (const x of [NaN, 0, -1, Infinity, undefined]) assert.equal(sane({ GBP: x, EUR: 1 }, null), false); })));
+test('catégories : intitulés courants bien classés, et toujours une catégorie valable', () => {
+  for (const [t, k] of Object.entries({ 'Pass Interrail Ben': 'transport', 'Réservations Eurostar aller-retour': 'transport', 'Réservation Lyria Lausanne → Paris': 'transport', 'Caledonian Sleeper': 'transport', 'Hotel Central, Lyon': 'logement', 'Chambre à Milan (2 nuits)': 'logement', 'Auberge de Vienne (2 nuits)': 'logement', Pub: 'repas', 'Fish and chips': 'repas', Café: 'repas', 'Thé': 'repas', 'Tesco sandwich': 'courses', Supermarché: 'courses', 'Entrée château': 'sorties', 'Billets musée': 'sorties', Métro: 'transport', Parapluie: 'divers', Theatre: 'sorties', Parapente: 'divers' })) assert.equal(calc.guess(t), k, t);
+  check(fc.property(fc.string(), (t) => { assert.ok(calc.CATS.includes(calc.guess(t))); }));
+});
+
+// ================================================= heures
+const time = fc.tuple(fc.integer({ min: 0, max: 23 }), fc.integer({ min: 0, max: 59 })).map(([h, m]) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+const delta = fc.integer({ min: -5000, max: 5000 });
+test('heures : décaler de a puis de b vaut décaler de a+b, et l’inverse annule', () => check(fc.property(time, delta, delta, (t, a, b) => { assert.equal(calc.shift(calc.shift(t, a), b), calc.shift(t, a + b)); assert.equal(calc.shift(calc.shift(t, a), -a), t); assert.match(calc.shift(t, a), /^([01]\d|2[0-3]):[0-5]\d$/); })));
+test('heures : téléphone et serveur calculent pareil', () => check(fc.property(time, delta, (t, a) => { assert.equal(clock(`2026-12-08T${t}+01:00`, a), calc.shift(t, a)); })));
+const instant = fc.integer({ min: Date.UTC(2024, 0, 1) / MIN, max: Date.UTC(2030, 0, 1) / MIN }).map((m) => m * MIN), zone = fc.constantFrom('Europe/London', 'Europe/Paris', 'Europe/Zurich', 'Europe/Dublin');
+test('fuseaux : l’heure locale écrite désigne toujours le même instant, été comme hiver', () => check(fc.property(instant, zone, (t, z) => { assert.equal(Date.parse(local(t, z)), t); })));
+test('fuseaux : écart antisymétrique entre deux villes', () => check(fc.property(instant, zone, zone, (t, a, b) => { const x = calc.zoneGap(local(t, a), local(t, b)); assert.equal(x + calc.zoneGap(local(t, b), local(t, a)), 0); assert.ok(Math.abs(x) <= 60); })));
+test('dates : plus(d, a) puis plus(b) vaut plus(a+b)', () => check(fc.property(fc.integer({ min: 0, max: 2000 }), fc.integer({ min: -400, max: 400 }), fc.integer({ min: -400, max: 400 }), (n, a, b) => { const d = calc.plus('2025-01-01', n); assert.equal(calc.plus(calc.plus(d, a), b), calc.plus(d, a + b)); })));
+
+// ================================================= programme
+const item = fc.record({ n: fc.integer({ min: 0, max: 8 }), at: fc.option(fc.integer({ min: 0, max: 1439 })), dur: fc.integer({ min: 5, max: 1400 }), nights: fc.integer({ min: 1, max: 4 }), type: fc.constantFrom('train', 'walk', 'hotel', 'note', 'plan') }).map((x) => {
+  const day = calc.plus('2026-12-08', x.n), start = x.at == null && x.type !== 'hotel' && x.type !== 'train' ? undefined : local(Date.parse(`${day}T00:00+01:00`) + (x.at ?? 900) * MIN, 'Europe/Paris');
+  return { day, type: x.type, title: 'x', start, stop: start && local(Date.parse(start) + (x.type === 'hotel' ? x.nights * 1440 : x.type === 'train' ? x.dur : Math.min(x.dur, 1439 - (x.at ?? 900))) * MIN, 'Europe/Paris') };
+});
+const trip = fc.array(item, { maxLength: 25 }).map((l) => l.map((i, n) => ({ ...i, id: `i${n}` })));
+test('programme : aucune étape perdue, aucune en double dans un même jour', () => check(fc.property(trip, (l) => {
+  const days = calc.dayList(l), seen = new Set();
+  for (const d of days) { const x = calc.onDay(l, d).map((i) => i.id); assert.equal(new Set(x).size, x.length); x.forEach((id) => seen.add(id)); }
+  assert.equal(seen.size, l.length);
+  assert.deepEqual(days, [...days].sort());
+})));
+test('programme : un hôtel apparaît chaque nuit du séjour, jamais le jour du départ, et toujours en dernier', () => check(fc.property(trip, (l) => {
+  for (const h of l.filter((i) => i.type === 'hotel')) for (let d = h.day; d <= h.stop.slice(0, 10); d = calc.plus(d, 1)) assert.equal(calc.onDay(l, d).some((i) => i.id === h.id), d === h.day || d < h.stop.slice(0, 10));
+  for (const d of calc.dayList(l)) { const t = calc.onDay(l, d).map((i) => i.type === 'hotel'); assert.deepEqual(t, [...t].sort((a, b) => a - b)); }
+})));
+test('programme : les heures d’un jour sont dans l’ordre', () => check(fc.property(trip, (l) => { for (const d of calc.dayList(l)) { const t = calc.onDay(l, d).filter((i) => i.day === d && i.start && i.type !== 'hotel').map((i) => +new Date(i.start)); assert.deepEqual(t, [...t].sort((a, b) => a - b)); } })));
+
+// ================================================= distances et tracés
+const point = fc.tuple(fc.double({ min: 45, max: 59, noNaN: true }), fc.double({ min: -8, max: 9, noNaN: true }));
+const near = fc.tuple(point, fc.double({ min: -0.3, max: 0.3, noNaN: true }), fc.double({ min: -0.3, max: 0.3, noNaN: true })).map(([p, a, b]) => [p, [p[0] + a, p[1] + b]]);
+const hav = ([a, b], [c, d]) => { const r = Math.PI / 180, x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(x)); };
+test('distance : moins de 0,1 % d’écart avec la formule exacte sur la sphère, et symétrique', () => check(fc.property(near, ([a, b]) => { const k = calc.vector(a, b).km; close(k, hav(a, b), 1e-3 * hav(a, b) + 1e-6); close(k, calc.vector(b, a).km, 1e-9); })));
+test('direction : l’aller et le retour sont opposés, et la flèche mène vers la cible', () => check(fc.property(near, ([a, b]) => {
+  const { km, deg } = calc.vector(a, b); if (km < 0.01) return;
+  assert.ok(deg >= 0 && deg <= 360); { const back = (deg - calc.vector(b, a).deg + 540) % 360; close(Math.min(back, 360 - back), 0, 1e-6); }
+  const r = Math.PI / 180, step = km / 2 / 6371 / r, mid = [a[0] + step * Math.cos(deg * r), a[1] + step * Math.sin(deg * r) / Math.cos((a[0] + b[0]) / 2 * r)];
+  assert.ok(hav(mid, b) < km * 0.51);
+  assert.ok(calc.DIRS.includes(calc.dir(deg)));
+})));
+const encode = (pts, p) => { let o = '', la = 0, lo = 0; const put = (v) => { let n = v < 0 ? -2 * v - 1 : 2 * v; while (n >= 32) { o += String.fromCharCode((n % 32 | 32) + 63); n = Math.floor(n / 32); } o += String.fromCharCode(n + 63); }; for (const [a, b] of pts) { const x = Math.round(a * 10 ** p), y = Math.round(b * 10 ** p); put(x - la); put(y - lo); la = x; lo = y; } return o; };
+test('tracés : coder puis décoder redonne les mêmes points', () => check(fc.property(fc.array(point, { maxLength: 40 }), fc.constantFrom(5, 6), (pts, p) => { const out = calc.decode(encode(pts, p), p); assert.equal(out.length, pts.length); out.forEach((q, n) => { close(q[0], pts[n][0], 0.51 * 10 ** -p + 1e-12); close(q[1], pts[n][1], 0.51 * 10 ** -p + 1e-12); }); })));
+test('tracés : l’allègement garde les extrémités et ne s’écarte jamais de plus que la tolérance', () => check(fc.property(fc.array(point, { minLength: 2, maxLength: 60 }), fc.double({ min: 0.0001, max: 1, noNaN: true }), (pts, eps) => {
+  const out = thin(pts, eps, 12);
+  const dist = (p, a, b) => { const dx = b[1] - a[1], dy = b[0] - a[0], l = dx * dx + dy * dy, u = l ? Math.max(0, Math.min(1, ((p[1] - a[1]) * dx + (p[0] - a[0]) * dy) / l)) : 0; return Math.hypot(p[1] - a[1] - u * dx, p[0] - a[0] - u * dy); };
+  for (const [x, y] of [[out[0], pts[0]], [out.at(-1), pts.at(-1)]]) { close(x[0], y[0], 1e-9); close(x[1], y[1], 1e-9); }
+  assert.ok(out.length <= pts.length);
+  for (const p of pts) assert.ok(out.length < 2 || Math.min(...out.slice(1).map((b, n) => dist(p, out[n], b))) <= eps + 1e-9);
+})));
+
+// ================================================= notifications, minute par minute
+const legs = fc.record({ type: fc.constantFrom('ch', 'uk', 'es', 'ti'), night: fc.boolean(), dur: fc.integer({ min: 20, max: 800 }), late: fc.array(fc.integer({ min: 0, max: 90 }), { minLength: 1, maxLength: 6 }), quay: fc.array(fc.option(fc.constantFrom('1', '2', '4', '12a')), { minLength: 1, maxLength: 4 }), hole: fc.integer({ min: 0, max: 20 }), jitter: fc.integer({ min: 0, max: 59 }) });
+const drive = (x, live) => {
+  const t0 = Date.parse('2026-12-08T12:00:00Z'), it = { id: 't', type: 'train', title: 'T', from: 'A', to: 'B', start: local(t0, 'Europe/Paris'), stop: local(t0 + x.dur * MIN, 'Europe/London'), live: { type: x.type }, seats: x.night ? { owner: { room: '9' } } : {} };
+  let st = null; const sent = new Map(), log = [];
+  for (let m = -180; m < x.dur + 120; m++) { const now = t0 + m * MIN + x.jitter * 1000, d = live(m), r = plan(it, null, d, st, now); st = r.state; for (const o of r.out) if (!sent.has(o.key)) { sent.set(o.key, m); log.push({ m, d, ...o }); } }
+  return log;
+};
+test('notifications : « départ dans 15 min » part une seule fois, au bon moment, quel que soit le retard fixe', () => check(fc.property(legs, fc.integer({ min: 0, max: 90 }), (x, late) => {
+  const n = drive(x, () => ({ depDelay: late, arrDelay: late, platform: '4' })).filter((o) => o.key === 't:15'); assert.equal(n.length, 1); close(n[0].m, late - 15, 1); assert.match(n[0].title, /^Départ dans 1[45] min$/);
+}), 400));
+test('notifications : sans aucune donnée en direct, départ et arrivée sont quand même annoncés à l’horaire prévu', () => check(fc.property(legs, fc.constantFrom({ unknown: true }, { error: true }, { nokey: true }, null), (x, d) => { const l = drive(x, () => d); assert.equal(l.filter((o) => o.key === 't:15').length, 1); const a = l.filter((o) => o.key === 't:arr'); assert.equal(a.length, 1); close(a[0].m, x.dur - 10, 1); assert.ok(!l.some((o) => /retard|quai|annule/.test(o.key))); }), 400));
+test('notifications : données instables, jamais de minute négative, ni de rafale', () => check(fc.property(legs, (x) => {
+  const l = drive(x, (m) => (Math.abs(m) % 23 < x.hole % 7 ? { error: true } : { depDelay: x.late[Math.abs(Math.floor(m / 17)) % x.late.length], arrDelay: x.late[Math.abs(Math.floor(m / 31)) % x.late.length], platform: x.quay[Math.abs(Math.floor(m / 40)) % x.quay.length] }));
+  for (const o of l) { assert.ok(!/-\d|NaN|undefined|null/.test(o.title + o.body), o.title + o.body); }
+  assert.ok(l.length <= 60, `${l.length} messages`);
+}), 400));
+test('notifications : un train supprimé est annoncé une fois, puis silence', () => check(fc.property(legs, fc.integer({ min: -170, max: -16 }), (x, when) => { const l = drive(x, (m) => (m >= when ? { cancelled: true } : { depDelay: 0 })); const n = l.findIndex((o) => o.key === 't:annule'); assert.ok(n >= 0 && n === l.length - 1); close(l[n].m, when, 1); }), 400));
+test('correspondance : silence tant qu’on n’est pas arrivé, puis les bons rappels ; alerte si le retard la menace', () => check(fc.property(fc.integer({ min: 20, max: 200 }), fc.integer({ min: 5, max: 89 }), fc.integer({ min: 0, max: 100 }), (dur, gap, late) => {
+  const t0 = Date.parse('2026-12-08T06:00:00Z'), I = (id, a, b) => ({ id, type: 'train', title: id, from: 'A', to: 'B', start: local(t0 + a * MIN, 'Europe/Paris'), stop: local(t0 + b * MIN, 'Europe/Paris'), live: { type: 'ch' } });
+  const a = I('a', 0, dur), b = I('b', dur + gap, dur + gap + 60), L = { arrDelay: late, depDelay: 0 }, N = { depDelay: 0, platform: '4' }, land = dur + late; let sa = null, sb = null; const got = new Map();
+  for (let m = -70; m < dur + gap + late + 60; m++) { const now = t0 + m * MIN, x = plan(a, b, L, sa, now, { nextLive: N, directNext: true }), y = plan(b, null, N, sb, now, { prev: a, prevLive: L, direct: true }); sa = x.state; sb = y.state; for (const o of [...x.out, ...y.out]) if (!got.has(o.key)) got.set(o.key, { m, ...o }); }
+  for (const k of ['b:60', 'b:15']) if (got.has(k)) assert.ok(got.get(k).m >= land, `${k} à ${got.get(k).m}, arrivée ${land}`);
+  if (gap - late >= 15) assert.ok(got.has('b:15')); assert.match(got.get('a:arr').body, gap < late ? /Correspondance menacée \d\d:\d\d, quai 4/ : /Correspondance \d\d:\d\d, quai 4/);
+  assert.equal([...got.keys()].some((k) => k.startsWith('b:corresp')), late > 0 && gap - late < 5); assert.equal(got.has('b:corresp:manque'), gap - late < 0);
+}), 1500));
+const resCase = fc.record({ late: fc.option(fc.integer({ min: 0, max: 120 })), prevLate: fc.option(fc.integer({ min: 0, max: 120 })), gap: fc.integer({ min: 4, max: 60 }), after: fc.integer({ min: 5, max: 180 }), off: fc.option(fc.integer({ min: -170, max: 200 })), jitter: fc.integer({ min: 0, max: 59 }) });
+const runRes = (x, role) => {
+  const t0 = Date.parse('2026-12-08T12:00:00Z'), I = (m) => local(t0 + m * MIN, 'Europe/Berlin'), item = { id: 'i', start: I(-100), stop: I(200), legs: [{ mode: 'train', line: 'ICE 1', start: I(-100), stop: I(-x.gap) }, { mode: 'walk' }, { mode: 'train', line: 'ICE 2', start: I(0), stop: I(200) }], res: [{ id: 'r', role, leg: 1, train: 'ICE 3', start: role === 'backup' ? I(x.after) : I(0) }] };
+  const limit = t0 + (role === 'backup' ? x.after : 0) * MIN - 15 * MIN, got = new Map();
+  for (let m = -300; m < 260; m++) { const now = t0 + m * MIN + x.jitter * 1000, live = x.late == null && x.prevLate == null && x.off == null ? null : { legs: [{ dep: 0, arr: x.prevLate }, { dep: x.late, arr: x.late, cancelled: x.off != null && m >= x.off }] }; for (const o of resNotes(item, live, now)) if (!got.has(o.key)) got.set(o.key, { now, m, live, ...o }); }
+  return { t0, limit, got: Object.fromEntries([...got].map(([k, v]) => [k.split(':').at(-1), v])) };
+};
+test('place de secours : jamais d’invitation à l’annuler si le train est supprimé, raté ou pas encore parti, ni après le délai', () => check(fc.property(resCase, (x) => {
+  const { t0, limit, got } = runRes(x, 'backup'), late = x.late || 0, missed = x.prevLate != null && x.prevLate - x.gap > late - 2;
+  for (const o of Object.values(got)) assert.ok(o.now < limit);
+  for (const k of ['annule', 'encore']) if (got[k]) { assert.ok(got[k].now >= t0 + late * MIN); assert.ok(!missed); assert.ok(!(x.off != null && got[k].m >= x.off)); }
+  if (missed && x.after > 20) assert.ok(got.garde);
+  // Train parti à l'heure ou presque, délai encore ouvert : le rappel d'annulation part toujours.
+  if (!missed && x.off == null && x.after - 15 - late > 6) assert.ok(got.annule, JSON.stringify(got));
+}), 3000));
+test('place réservée : proposée à l’annulation seulement si le train est supprimé ou raté, avant le délai', () => check(fc.property(resCase, (x) => {
+  const { limit, got } = runRes(x, 'seat'), missed = x.prevLate != null && x.prevLate - x.gap > (x.late || 0) - 2;
+  assert.deepEqual(Object.keys(got).filter((k) => k !== 'libre'), []); if (got.libre) { assert.ok(got.libre.now < limit); assert.ok(missed || (x.off != null && got.libre.m >= x.off)); } if (missed) assert.ok(got.libre);
+}), 3000));
+test('réservation : le délai suit l’horaire prévu, un retard ne le repousse jamais', () => check(fc.property(fc.integer({ min: 0, max: 300 }), (late) => { const r = { start: '2026-12-08T14:36+01:00', role: 'backup' }, i = { start: '2026-12-08T13:37+01:00', stop: '2026-12-08T16:00+01:00', title: 'x' }; assert.equal(calc.resState(i, r, { depDelay: late, arrDelay: late }, 0).limit, Date.parse('2026-12-08T14:21+01:00')); })));
+test('veille : un seul message, à 20 h heure locale, pour le premier départ du lendemain', () => check(fc.property(fc.integer({ min: 0, max: 1439 }), zone, (at, z) => {
+  const s = Date.parse('2026-12-10T00:00:00Z') + at * MIN, it = { id: 'a', type: 'train', title: 'T', day: local(s, z).slice(0, 10), start: local(s, z) }; let n = [];
+  for (let t = s - 2 * 864e5; t < s; t += MIN) { const e = eve([it], t); if (e) n.push([e.key, local(t, z)]); }
+  assert.equal(new Set(n.map((x) => x[0])).size, 1); assert.equal(n[0][1].slice(11, 16), '20:00'); assert.equal(calc.plus(n[0][1].slice(0, 10), 1), it.day);
+}), 150));
+
+// ================================================= météo
+test('météo : min ≤ max, bornes respectées, chaque heure de pluie comptée une seule fois', () => check(fc.property(fc.array(fc.tuple(fc.integer({ min: -20, max: 35 }), fc.integer({ min: 0, max: 50 }), fc.integer({ min: 0, max: 40 })), { minLength: 12, maxLength: 100 }), zone, fc.integer({ min: 0, max: 60 }), (v, z, hourly) => {
+  const t0 = Date.parse('2026-12-08T00:00:00Z'); let t = t0; let total = 0;
+  const s = v.map(([a, r, w], n) => { const one = n < hourly, x = { time: new Date(t).toISOString(), data: { instant: { details: { air_temperature: a, wind_speed: w } }, ...(one ? { next_1_hours: { summary: { symbol_code: 'rain' }, details: { precipitation_amount: r / 10 } } } : {}), next_6_hours: { summary: { symbol_code: 'cloudy' }, details: { precipitation_amount: r / 10 } } } }; total += r / 10; t += (one ? 1 : 6) * 3600e3; return x; });
+  const d = Object.values(daily(s, z)); for (const x of d) { assert.ok(x.min <= x.max); assert.ok(x.min >= -20 && x.max <= 35); assert.ok(x.rain >= 0 && x.wind >= 0); }
+  close(d.reduce((n, x) => n + x.rain, 0), total, 0.051 * d.length + 1e-6);
+}), 1000));
+test('météo : au plus quatre villes par jour, distantes d’au moins 25 km', () => check(fc.property(fc.array(fc.tuple(point, point), { minLength: 1, maxLength: 8 }), (l) => { const it = l.map(([a, b], n) => ({ id: `${n}`, type: 'train', day: '2026-12-08', from: `A${n}`, to: `B${n}`, start: `2026-12-08T0${n}:00+01:00`, stop: `2026-12-08T0${n}:50+01:00`, path: [a, b] })); const p = calc.weatherPlaces(it, {}, '2026-12-08'); assert.ok(p.length >= 1 && p.length <= 4); for (const a of p) for (const b of p) if (a !== b) assert.ok(calc.vector(a.p, b.p).km >= 25); assert.ok(calc.vector(p.at(-1).p, it.at(-1).path[1]).km < 25); })));
+
+// ================================================= formats binaires
+const varint = (n) => { let x = BigInt.asUintN(64, BigInt(n)); const o = []; do { let b = Number(x & 127n); x >>= 7n; if (x) b |= 128; o.push(b); } while (x); return o; };
+const field = (n, v) => (Array.isArray(v) ? [...varint(n * 8 + 2), ...varint(v.length), ...v] : [...varint(n * 8), ...varint(v)]);
+test('flux Eurostar : entiers relus exactement, négatifs compris', () => check(fc.property(fc.integer({ min: 1, max: 500 }), fc.oneof(fc.integer(), fc.maxSafeInteger().map(Math.abs)), (n, v) => { assert.deepEqual(fields(new Uint8Array(field(n, v))), [[n, v]]); })));
+test('flux Eurostar : le bon train est trouvé parmi d’autres, avec son retard et son quai', () => check(fc.property(fc.uniqueArray(fc.integer({ min: 1000, max: 9999 }), { minLength: 1, maxLength: 12 }), fc.nat(), fc.integer({ min: -30, max: 300 }), fc.integer({ min: 1, max: 13 }), (ids, k, late, q) => {
+  const S = (t) => [...Buffer.from(t)], want = ids[k % ids.length];
+  const buf = ids.flatMap((id) => field(2, field(3, [...field(1, field(1, S(`${id}-1228`))), ...field(2, field(3, field(1, (id === want ? late : 999) * 60))), ...field(2, [...field(2, field(1, (id === want ? late : 999) * 60)), ...field(6, field(1, S(`st_pancras_international_${q}`)))])])));
+  assert.deepEqual(matchTrip(new Uint8Array(buf), `${want}-1228`), { cancelled: false, platform: null, arrPlatform: String(q), depDelay: late, arrDelay: late }); assert.equal(matchTrip(new Uint8Array(buf), '1-1228'), null);
+}), 800));
+test('flux Eurostar : des octets quelconques ne bloquent jamais la lecture', () => check(fc.property(fc.uint8Array({ maxLength: 300 }), (b) => { try { fields(b); } catch (e) { assert.ok(e instanceof Error); } })));
+test('zip : des octets quelconques donnent une erreur, pas un blocage', async () => fc.assert(fc.asyncProperty(fc.uint8Array({ maxLength: 400 }), async (b) => { try { await unzip(new Blob([b])); } catch (e) { assert.ok(e instanceof Error); } }), { numRuns: 500 }));
+
+// ================================================= chiffrement
+test('notifications : seul le téléphone destinataire peut lire le message', async () => fc.assert(fc.asyncProperty(fc.string({ maxLength: 600 }), async (text) => {
+  const ua = crypto.createECDH('prime256v1'); ua.generateKeys(); const auth = crypto.randomBytes(16);
+  const m = Buffer.from(await seal({ p256dh: ua.getPublicKey('base64url'), auth: auth.toString('base64url') }, text)), as = m.subarray(21, 86);
+  const open = (key) => { const hk = (i, s, x, l) => Buffer.from(crypto.hkdfSync('sha256', i, s, x, l)), ikm = hk(key.computeSecret(as), auth, Buffer.concat([Buffer.from('WebPush: info\0'), key.getPublicKey(), as]), 32), d = crypto.createDecipheriv('aes-128-gcm', hk(ikm, m.subarray(0, 16), 'Content-Encoding: aes128gcm\0', 16), hk(ikm, m.subarray(0, 16), 'Content-Encoding: nonce\0', 12)); d.setAuthTag(m.subarray(-16)); return Buffer.concat([d.update(m.subarray(86, -16)), d.final()]).subarray(0, -1).toString(); };
+  assert.equal(open(ua), Buffer.from(text).toString()); const other = crypto.createECDH('prime256v1'); other.generateKeys(); assert.throws(() => open(other));
+}), { numRuns: 150 }));
+const fakeEnv = () => { const kv = new Map(), r2 = new Map(); return { r2, kv, DB: { prepare: (q) => ({ bind: (...a) => ({ run: async () => { if (/INSERT OR IGNORE/.test(q) && !kv.has('filekey')) kv.set('filekey', a[0]); }, first: async () => (kv.has(a[0]) ? { v: kv.get(a[0]) } : null) }) }) }, MEDIA: { put: async (k, v) => r2.set(k, Buffer.from(v)), get: async (k) => (r2.has(k) ? { arrayBuffer: async () => { const b = r2.get(k); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } } : null) } }; };
+test('billets : relus à l’identique, illisibles dans le stockage, et toute modification est détectée', async () => fc.assert(fc.asyncProperty(fc.uint8Array({ minLength: 20, maxLength: 3000 }), fc.nat(), async (data, k) => {
+  const env = fakeEnv(); await store.putFile(env, 'a', data); const raw = env.r2.get('a');
+  assert.deepEqual(new Uint8Array(await store.getFile(env, { key: 'a', enc: 1 })), data); assert.equal(raw.includes(Buffer.from(data.slice(0, 16))), false);
+  raw[k % raw.length] ^= 1 + (k % 255); await assert.rejects(store.getFile(env, { key: 'a', enc: 1 }));
+}), { numRuns: 300 }));
+test('notifications : aucune adresse hors des services officiels n’est acceptée', () => check(fc.property(fc.webUrl(), fc.constantFrom('web.push.apple.com', 'fcm.googleapis.com', 'updates.push.services.mozilla.com'), fc.domain(), (u, good, d) => { assert.equal(goodEndpoint(u), false); assert.equal(goodEndpoint(`https://${good}/x`), true); for (const t of [`http://${good}/x`, `https://${good}.${d}/x`, `https://${d}/${good}`, `https://${good}@${d}/`, `https://x${good.replace(/^[^.]+\./, '')}.${d}`]) assert.equal(goodEndpoint(t), false, t); })));
+test('transferts : on part toujours du dernier endroit connu vers la gare du train suivant', () => check(fc.property(trip, (l) => { const t = { items: l.map((i) => (i.type === 'train' ? { ...i, path: [[1, 1], [2, 2]] } : i)) }; for (const x of legsToTrace(t, {}).filter((y) => y.a)) { assert.deepEqual(x.a, [2, 2]); assert.deepEqual(x.b, [1, 1]); } })));
+const trackLine = fc.array(fc.tuple(fc.double({ min: -0.2, max: 0.2, noNaN: true }), fc.double({ min: -0.2, max: 0.2, noNaN: true })), { minLength: 2, maxLength: 40 }).map((d) => { let p = [47, 5]; return [p, ...d.map(([a, b]) => (p = [p[0] + a, p[1] + b + 0.001]))]; });
+test('position : sur la ligne, un point revient au bon kilomètre, sans écart', () => check(fc.property(trackLine, fc.double({ min: 0, max: 1, noNaN: true }), (l, u) => {
+  const cum = calc.kms(l), km = u * cum.at(-1), p = calc.pointAt(l, cum, km), q = calc.project(l, cum, p); assert.ok(q.off < 0.02, `${q.off}`); assert.ok(q.km <= km + 0.05); close(calc.vector(calc.pointAt(l, cum, q.km), p).km, 0, 0.02);
+})));
+test('position : le train avance toujours, part à 0 et finit au bout ; heure et kilomètre sont inverses', () => check(fc.property(trackLine, fc.array(fc.double({ min: 0, max: 1, noNaN: true }), { maxLength: 8 }), fc.integer({ min: 30, max: 1300 }), fc.integer({ min: 0, max: 60 }), instant, zone, zone, (l, us, dur, lateMin, t0, za, zb) => {
+  const cum = calc.kms(l), i = { from: 'A', to: 'B', start: local(t0, za), stop: local(t0 + dur * MIN, zb) }, at = [...us].sort((a, b) => a - b);
+  const calls = at.map((u, n) => { const p = calc.pointAt(l, cum, u * cum.at(-1)); return [`s${n}`, ...p, local(t0 + Math.round(u * dur) * MIN, p[0] > 49.9 && p[1] < 1.45 !== (l[0][0] > 49.9 && l[0][1] < 1.45) ? zb : za).slice(11, 16)]; });
+  const { stops } = calc.timeline(i, { line: l, calls }, 0, lateMin); let last = -1;
+  assert.equal(stops[0].km, 0); assert.equal(stops.at(-1).km, cum.at(-1));
+  for (let k = 1; k < stops.length; k++) { assert.ok(stops[k].at >= stops[k - 1].at); assert.ok(stops[k].km >= stops[k - 1].km - 1e-9); }
+  for (let m = -10; m <= dur + lateMin + 10; m += 3) { const km = calc.kmAt(stops, t0 + m * MIN); assert.ok(km >= last - 1e-9 && km >= 0 && km <= cum.at(-1) + 1e-9); last = km; }
+  assert.equal(calc.kmAt(stops, stops.at(-1).at), cum.at(-1));
+}), 1500));
+test('CO2 : proportionnel à la distance, et le train toujours sous l’avion sur les longs trajets', () => check(fc.property(point, point, fc.constantFrom('TGV Lyria 1', 'Eurostar 1', 'LNER', 'Trajet'), (a, b, title) => { const c = calc.carbon({ type: 'train', title, path: [a, b] }); assert.ok(c.km >= 0 && c.train >= 0); if (c.plane) { assert.ok(calc.vector(a, b).km >= 300); assert.ok(c.train < c.plane); } else assert.ok(calc.vector(a, b).km < 300); assert.equal(calc.carbon({ type: 'walk', path: [a, b] }), null); })));
+test('tracés : une boucle n’est pas aplatie', () => { assert.ok(thin([[45, 0], [45, 1], [46, 1], [45, 0]], 0.01).length === 4); });
+test('zones : Royaume-Uni et continent bien séparés', () => { for (const [p, z] of [[[51.5, -0.1], 'London'], [[56.8, -5.1], 'London'], [[55.9, -3.2], 'London'], [[48.9, 2.3], 'Paris'], [[46.5, 6.6], 'Paris'], [[46.2, 6.1], 'Paris']]) assert.equal(zoneOf(p), `Europe/${z}`); });
+
+test('un train attrapé grâce à son retard n’est pas compté comme manqué', () => {
+  const r = [{ start: '2026-12-08T07:18:00+01:00', stop: '2026-12-08T07:24:00+01:00' }, { start: '2026-12-08T07:05:00+01:00', stop: '2026-12-08T11:38:00+01:00', depDelay: 31 }];
+  assert.equal(calc.legLate(r, 1, null), 31); assert.equal(calc.legLate(r, 1, 25), 25); assert.equal(calc.legLate(r, 1, 0), 0); assert.equal(calc.legLate(r, 0, null), 0);
+  assert.equal(calc.legLate([r[0], { ...r[1], start: '2026-12-08T07:30:00+01:00' }], 1, null), 0);
+});
+
+test('grande vitesse : passages sur la ligne, heures croissantes, arrêts inchangés', async () => {
+  const { eurostar, fastOf } = await import('../src/highspeed.js');
+  const go = { title: 'Eurostar', from: 'Paris', to: 'Londres', start: '2026-12-08T14:42+01:00', stop: '2026-12-08T15:57+00:00', path: [[48.8809, 2.3554], [51.5314, -0.1261]] };
+  const track = eurostar(go), back = eurostar({ ...go, path: [...go.path].reverse() });
+  assert.deepEqual(track.line[0], back.line.at(-1)); assert.equal(eurostar({ ...go, title: 'TGV' }), null);
+  track.fast = fastOf(go, track);
+  assert.equal(track.fast.length, 2); assert.ok(track.fast.every(([a, b, v]) => b > a && v === 300));
+  // Un train lent sur le même tracé n'est jamais annoncé.
+  assert.deepEqual(fastOf({ ...go, stop: '2026-12-08T20:57+00:00' }, track), []);
+  fc.assert(fc.property(fc.integer({ min: 0, max: 90 }), (late) => {
+    const r = calc.timeline(go, track, late, late), plain = calc.timeline(go, { ...track, fast: [] }, late, late);
+    assert.deepEqual(r.stops, plain.stops);
+    r.marks.forEach((m, n) => n && assert.ok(m.at >= r.marks[n - 1].at && m.km >= r.marks[n - 1].km));
+    for (const f of calc.fastRuns(r, track.fast)) { assert.ok(f.from < f.to && f.from >= r.stops[0].at && f.to <= r.stops.at(-1).at); const kmh = (f.b - f.a) / ((f.to - f.from) / 3600e3); assert.ok(kmh > 150 && kmh < f.v, String(kmh)); }
+  }));
+});
+test('grande vitesse : une seule notification par passage, à l’heure du retard', async () => {
+  const { eurostar, fastOf } = await import('../src/highspeed.js');
+  const go = { id: 'x', type: 'train', title: 'Eurostar', from: 'Paris', to: 'Londres', start: '2026-12-08T14:42+01:00', stop: '2026-12-08T15:57+00:00', path: [[48.8809, 2.3554], [51.5314, -0.1261]] }, track = eurostar(go); track.fast = fastOf(go, track);
+  for (const late of [0, 25]) {
+    const sent = new Map(); let state = null;
+    for (let now = Date.parse(go.start) - 30 * MIN; now < Date.parse(go.stop) + 60 * MIN; now += MIN) { const r = plan(go, null, { depDelay: late, arrDelay: late }, state, now, { track }); state = r.state; for (const m of r.out) if (!sent.has(m.key)) sent.set(m.key, now); }
+    const fast = [...sent].filter(([k]) => k.includes(':vite')), runs = calc.fastRuns(calc.timeline(go, track, late, late), track.fast);
+    assert.equal(fast.length, 2); fast.forEach(([, at], n) => assert.ok(at >= runs[n].from && at - runs[n].from <= MIN));
+  }
+});
+test('heure locale au passage d’une frontière horaire', () => {
+  const i = { start: '2026-12-08T14:42+01:00', stop: '2026-12-08T16:00+00:00' }, line = [[48.88, 2.35], [51.53, -0.12]], t = Date.parse('2026-12-08T15:27:20Z');
+  assert.equal(calc.timeThere(i, line, line[0], t), '16:27'); assert.equal(calc.timeThere(i, line, [51.09, 1.05], t), '15:27');
+});
+test('arrêts : l’heure d’arrivée fait foi, et le train attend jusqu’au départ', () => {
+  const i = { from: 'Lausanne', to: 'Paris', start: '2026-12-08T07:19+01:00', stop: '2026-12-08T11:08+01:00' }, line = [[46.5, 6.6], [46.7, 6.4], [47.3, 5], [48.8, 2.4]], at = (h, late = 0) => Date.parse(`2026-12-08T${h}+01:00`) + late * MIN;
+  const track = { line, calls: [['Vallorbe', 46.7, 6.4, '07:57', '07:54'], ['Dijon', 47.3, 5, '09:34', '09:30']] };
+  for (const late of [0, 5]) {
+    const r = calc.timeline(i, track, late, late), v = r.stops[1];
+    assert.equal(v.time, '07:54'); assert.equal(v.dep, '07:57'); assert.equal(v.at, at('07:54', late));
+    for (const h of ['07:54', '07:55', '07:57']) assert.ok(Math.abs(calc.kmAt(r.marks, at(h, late)) - v.km) < 1e-6);
+    assert.ok(calc.kmAt(r.marks, at('07:59', late)) > v.km && calc.kmAt(r.marks, at('07:52', late)) < v.km);
+  }
+});
+test('flux SNCF : le bon train, le bon jour, rien sur un flux coupé', async () => {
+  const { sncfTrip } = await import('../src/live.js');
+  const vi = (n) => { const o = []; do { o.push((n % 128) + (n > 127 ? 128 : 0)); n = Math.floor(n / 128); } while (n); return o; }, b = (n, x) => [...vi(n * 8 + 2), ...vi(x.length), ...x], v = (n, x) => [...vi(n * 8), ...vi(x)], t = (x) => [...new TextEncoder().encode(x)];
+  const start = Date.parse('2026-12-08T07:19+01:00'), ev = (late, min) => [...v(1, late * 60), ...v(2, start / 1000 + (min + late) * 60)];
+  const train = (id, off = 0) => b(2, [...b(1, t(id)), ...b(3, [...b(1, b(1, t(id))), ...b(2, [...b(3, ev(1, off)), ...b(4, t('StopPoint:OCELyria-85011205'))]), ...b(2, [...b(2, ev(5, off + 35)), ...b(4, t('StopPoint:OCELyria-85011031'))])])]);
+  const buf = new Uint8Array([...b(1, t('2.0')), ...train('OCESN19218F1_X'), ...train('OCESN9218F1187_X', 1440), ...train('OCESN9218F1187_X'), ...train('OCESN9266F1_X')]);
+  const r = sncfTrip(buf, '9218', start);
+  assert.deepEqual([r.stops.get('8501120').dep, r.stops.get('8501103').arr, r.cancelled], [1, 5, false]);
+  assert.equal(sncfTrip(buf, '9999', start), null);
+});
+test('météo ici : température du moment et prochaine pluie', async () => {
+  const { current } = await import('../src/weather.js');
+  const t0 = Date.parse('2026-12-08T08:00Z'), s = (h, rain, code = 'cloudy') => ({ time: new Date(t0 + h * 3600e3).toISOString(), data: { instant: { details: { air_temperature: 3.4 - h, wind_speed: 5 } }, next_1_hours: { summary: { symbol_code: code }, details: { precipitation_amount: rain } } } });
+  const now = t0 + 90 * MIN;
+  assert.deepEqual(current([s(0, 0), s(1, 0, 'fair_day'), s(2, 0), s(3, 1.2, 'rain')], now), { t: 2, sky: 'fair', wet: false, next: new Date(t0 + 3 * 3600e3).toISOString(), wind: 18 });
+  assert.equal(current([s(0, 0), s(1, 2, 'rain'), s(2, 1)], now).next, null); // il pleut déjà
+  assert.equal(current([s(0, 0), s(1, 0), s(9, 3)], now).next, null); // trop loin
+});
+test('budget : Guest s’arrête le premier, Owner le dernier, jamais au-dessus du plafond', async () => {
+  const { DatabaseSync } = await import('node:sqlite'), { spend, usage, cap, LIMITS } = await import('../src/budget.js');
+  const db = new DatabaseSync(':memory:'); db.exec('CREATE TABLE tp_rate (k TEXT PRIMARY KEY, n INTEGER, reset_at INTEGER)');
+  const env = { DB: { prepare: (q) => ({ bind: (...a) => ({ first: async () => db.prepare(q).get(...a) ?? null, all: async () => ({ results: db.prepare(q).all(...a) }) }) }) } };
+  const drain = async (who, id) => { let n = 0; while (await spend(env, who, id)) n++; return n; };
+  assert.equal(await drain('guest', 'ch'), cap('ch', 'guest')); assert.equal(await spend(env, 'guest', 'ch'), false);
+  assert.equal(await drain('partner', 'ch'), cap('ch', 'partner') - cap('ch', 'guest')); assert.equal(await drain('owner', 'ch'), LIMITS.ch.max - cap('ch', 'partner'));
+  assert.equal(await spend(env, 'owner', 'ch'), false); assert.equal((await usage(env, 'owner')).find((q) => q.id === 'ch').used, LIMITS.ch.max);
+  assert.equal(await spend(env, 'owner', 'ch', 1000), false);
+  // Trains britanniques : 10 par minute au plus, et Owner passe encore quand Guest ne peut plus.
+  const j = await drain('guest', 'rtt'); assert.ok(j <= 6); assert.equal(await spend(env, 'owner', 'rtt'), true);
+  db.exec('UPDATE tp_rate SET reset_at = 0'); assert.equal(await spend(env, 'guest', 'ch'), true); assert.equal((await usage(env, 'guest')).find((q) => q.id === 'ch').used, 1);
+});
