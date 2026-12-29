@@ -48,7 +48,9 @@ The screenshots show a made-up trip.
 | Eurostar | Transitous | Eurostar feed | usual order |
 | Germany and others | Transitous | depends on the country | trains shared with Switzerland |
 
-Today’s train formation with 1st and 2nd class: Switzerland and its cross-border trains, Belgium (iRail). Finland (Digitraffic) gives the cars without the classes. Great Britain gives the number of cars. Other long-distance trains link to their page on vagonWEB.
+Today’s train formation with 1st and 2nd class: Switzerland and its cross-border trains, Belgium (iRail). Finland (Digitraffic) gives the cars without the classes. Great Britain gives the number of cars, and the classes when the operator publishes them (free National Rail key). Other long-distance trains link to their page on vagonWEB.
+
+Pass days: the app counts the travel days your rail pass needs, keeps the ones that get you home, and tells you whether an extra trip still fits.
 
 Prices, only where someone publishes them without a key: Switzerland (transport.opendata.ch), Great Britain walk-up fares (BR Fares), SNCF price ranges, RegioJet. Everywhere else you type the price you see. Pass prices, reservation fees and bike rules are written in `public/calc.js` (late 2026) and need a yearly update.
 

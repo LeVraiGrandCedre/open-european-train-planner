@@ -3,6 +3,7 @@
 const HOUR = 3600;
 export const LIMITS = {
   rtt: { name: 'Trains britanniques', max: 80, per: HOUR }, // vraie limite : 100 par heure et 10 par minute
+  nre: { name: 'Écrans des gares britanniques', max: 60, per: HOUR }, // pas de chiffre publié
   ch: { name: 'Horaires suisses', max: 400, per: HOUR }, // pas de chiffre publié, usage raisonnable demandé
   eu: { name: 'Horaires européens', max: 500, per: HOUR }, // idem
   gb: { name: 'Prix britanniques', max: 8, per: HOUR }, // quelques dizaines d'appels puis quelques-uns par heure, d'après leur mode d'emploi

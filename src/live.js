@@ -238,6 +238,32 @@ export async function rttOk(token, store) {
   catch (e) { return /source 40[13]/.test(e.message) ? false : null; }
 }
 
+// ---- National Rail (Live Departure Board, Rail Data Marketplace, clé gratuite) : la source officielle des écrans de gare.
+// Donne le quai, l'heure attendue et, quand la compagnie la publie, la rame avec ses classes. Fenêtre de deux heures autour de maintenant.
+const NRE = 'https://api1.raildata.org.uk/1010-live-departure-board-dep1_2/LDBWS/api/20220120/GetDepartureBoard';
+const nreAsk = (path, key) => fetch(NRE + path, { headers: { 'x-apikey': key, Accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
+const minutes = (t) => { const m = /^(\d\d):(\d\d)/.exec(t || ''); return m ? m[1] * 60 + Number(m[2]) : null; };
+export function britishRow(d, time) {
+  const s = (d?.trainServices || []).find((x) => x.std === time);
+  if (!s) return null;
+  const a = minutes(s.std), b = minutes(s.etd), off = !!s.isCancelled || s.etd === 'Cancelled';
+  const cars = (s.formation?.coaches || []).map((c) => ({ n: c.number || null, s: null, t: 'coach', c: { First: [1], Standard: [2], Mixed: [1, 2] }[c.coachClass] || [], x: false }));
+  // Un départ juste après minuit : l'écart se compte sur le cadran, pas sur la journée.
+  return { platform: s.platform || null, depDelay: b == null ? (s.etd === 'On time' ? 0 : null) : ((((b - a + 720) % 1440) + 1440) % 1440) - 720, cancelled: off, cars, count: Number(s.length) || cars.length || null };
+}
+export const britishLeg = (item) => (item.live?.type === 'uk' ? { from: item.live.from, to: item.live.to, start: item.start } : null);
+export async function british(leg, key, store) {
+  const wait = Math.round((new Date(leg.start) - Date.now()) / 60e3);
+  if (!key || wait > 115 || wait < -60 || !/^[A-Z]{3}$/.test(leg.from) || !/^[A-Z]{3}$/.test(leg.to)) return null;
+  if (store?.take && !(await store.take('nre'))) return null;
+  const res = await nreAsk(`/${leg.from}?${new URLSearchParams({ numRows: '20', filterCrs: leg.to, filterType: 'to', timeOffset: String(wait - 4), timeWindow: '15' })}`, key);
+  if (!res.ok) throw new Error(`National Rail ${res.status}`);
+  return britishRow(await res.json(), leg.start.slice(11, 16));
+}
+export async function nreOk(key) {
+  try { const r = await nreAsk('/EUS?numRows=1', key); return r.ok ? true : [401, 403].includes(r.status) ? false : null; } catch { return null; }
+}
+
 // ---- composition réelle du jour (Train Formation Service d'opentransportdata.swiss, servi sans clé par transport.opendata.ch).
 // Chemins de fer suisses et trains qu'ils exploitent avec la France, l'Allemagne ou l'Italie. Connue environ 3 h avant le départ, tête du train en premier.
 const OPEN = 'https://transport.opendata.ch/v1';
@@ -259,11 +285,12 @@ function openTrain(l) {
   if (/^vr\b/i.test(op)) return async () => finnish(await (await cached(`https://rata.digitraffic.fi/api/v1/compositions/${l.start.slice(0, 10)}/${num}`)).json());
   return null;
 }
-export async function formations(item) {
+export async function formations(item, key, store) {
   const rides = (item.legs || []).filter((l) => l.mode !== 'walk'), out = [];
-  const legs = rides.length ? rides.map((l) => ({ from: l.from, to: l.to, start: l.start, ok: l.mode === 'train' && l.ch, l })) : [{ from: item.live?.from, to: item.live?.to, start: item.start, ok: item.live?.type === 'ch' }];
+  const legs = rides.length ? rides.map((l) => ({ from: l.from, to: l.to, start: l.start, ok: l.mode === 'train' && l.ch, l, gb: l.crs && l.crsTo && { from: l.crs, to: l.crsTo, start: l.start } })) : [{ from: item.live?.from, to: item.live?.to, start: item.start, ok: item.live?.type === 'ch', gb: britishLeg(item) }];
   for (const [n, l] of legs.entries()) {
     if (n > 3 || new Date(l.start) - Date.now() > 24 * 3600e3) continue;
+    if (l.gb) { try { const r = await british(l.gb, key, store); if (r?.count) out.push({ leg: n, from: l.from, count: r.count, ...(r.cars.length ? { cars: r.cars, loose: true } : {}) }); } catch (e) { console.error('rame', e.message); } continue; }
     const open = l.l && openTrain(l.l);
     if (open) { try { const cars = await open(l.l); if (cars?.length) out.push({ leg: n, from: l.from, cars, loose: true }); } catch (e) { console.error('rame', e.message); } continue; }
     if (!l.ok || new Date(l.start) - Date.now() > 10 * 3600e3) continue;

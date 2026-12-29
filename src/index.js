@@ -6,7 +6,7 @@
 import { cookie, setCookie, ipKey, hit, sha256, safeEqual } from './auth.js';
 import { baseHeaders, page, esc } from './pages.js';
 import { PEOPLE, VIEWERS, schema, loadPeople, addMember, removeMember, mailTaken, getKv, setKv, getJson, hashCode, findPerson, newAccess, openSession, readWho, closeSession, putFile, getFile, wipe, TRIP, kk, known, nameOf, getTrip, roleOf, listTrips, ownerOf, membersOf, saveMembers, LEVELS } from './store.js';
-import { rttOk, boardFor, stopsFor, officialAt } from './live.js';
+import { rttOk, nreOk, boardFor, stopsFor, officialAt } from './live.js';
 import { getLive, rameOf } from './notify.js';
 import { wind, around } from './clock.js';
 import { gates } from '../public/calc.js';
@@ -131,7 +131,7 @@ export async function handle(request, env, ctx) {
   }
 
   // ---- droits. Outils : toute personne connectée. Lecture : rôle sur ce voyage. Le reste : propriétaire.
-  const TOOLS = /^(places|routes|way|shape|near|metro|trains|train|sky|quota|fare)$/, READ = /^(me|(live|board|stops|rame)\/[\w-]{1,60})$/, SELF = /^(push|trips|trips\/[a-z0-9]+(\/leave)?|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|wipe)$/;
+  const TOOLS = /^(places|routes|way|shape|near|metro|trains|train|sky|quota|fare)$/, READ = /^(me|(live|board|stops|rame)\/[\w-]{1,60})$/, SELF = /^(push|trips|trips\/[a-z0-9]+(\/leave)?|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|nre|wipe)$/;
   const t = url.searchParams.get('t') || 'main';
   if (!TRIP.test(t)) return fail('Introuvable', 404);
   const role = await roleOf(env, t, who, full);
@@ -380,6 +380,16 @@ export async function handle(request, env, ctx) {
       await removeMember(env, b.id);
       return json({ ok: true });
     }
+  }
+  if (path === '/api/nre') {
+    if (method === 'POST') {
+      const key = String((await request.json().catch(() => ({}))).token || '').trim();
+      if (!/^[\w-]{16,200}$/.test(key)) return fail('Clé invalide');
+      await setKv(env, 'nrekey', key);
+      await env.DB.prepare("DELETE FROM tp_kv WHERE k LIKE 'live:%'").run();
+    } else if (!(await hit(env, 'app:nre', 20, 3600))) return fail('Réessaie plus tard', 429);
+    const key = await getKv(env, 'nrekey');
+    return json(key ? { set: true, ok: await nreOk(key) } : { set: false });
   }
   if (path === '/api/access' && method === 'POST') {
     const b = await request.json().catch(() => ({}));

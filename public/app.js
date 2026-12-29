@@ -1,8 +1,8 @@
-/* v5.2 */
+/* v5.3 */
 import { unzip } from '/zip.js';
 import * as carte from '/map.js';
 import { plan, gareOf } from '/gare.js';
-import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, carbon, resState, legLate, weatherPlaces, spot, gates, leaveState, rideText, speedOf, topSpeed, shotAt, onLine, passing, oncomingSide, toBuy, spotsAlong, readSpots, sameName, compare, verdict, passFee, seatsGermany, isGerman, bikeRule, classLine, wagonPage } from '/calc.js';
+import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, sharesOf, reservable, passPlan, turn, turnText, headingOf, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, carbon, resState, legLate, weatherPlaces, spot, gates, leaveState, rideText, speedOf, topSpeed, shotAt, onLine, passing, oncomingSide, toBuy, spotsAlong, readSpots, sameName, compare, verdict, passFee, seatsGermany, isGerman, bikeRule, classLine, wagonPage } from '/calc.js';
 
 const $ = (s) => document.querySelector(s);
 const main = $('#main');
@@ -108,6 +108,41 @@ function near(t) {
   if (!pos || !t?.p) return null;
   const { km, deg } = vector(pos, t.p);
   return km > 40 ? null : { here: km < 0.15, km, deg, walk: km < 2.5 ? Math.max(1, Math.round(km * 1300 / 78)) : null, dist: far(km), dir: dir(deg) };
+}
+// ---- boussole : la flèche suit le téléphone. L'iPhone demande une permission, au toucher seulement.
+let heading = null, sensing = false, frame = 0;
+const dials = new Set();
+const spin = (el, to) => { el.r = el.r == null ? to : el.r + turn(to, el.r); el.style.transform = `rotate(${el.r.toFixed(1)}deg)`; };
+function aim(d) {
+  const deg = pos ? vector(pos, d.p).deg : d.deg;
+  spin(d.rose, -(heading ?? 0)); spin(d.needle, deg - (heading ?? 0));
+  if (d.say) { const t = heading == null ? null : turn(deg, heading); d.say.textContent = t == null ? dir(deg) : turnText(t); d.el.classList.toggle('on', t != null && Math.abs(t) < 15); if (pos) d.far.textContent = far(vector(pos, d.p).km); }
+}
+function onTurn(e) {
+  const v = headingOf(e, screen.orientation?.angle || 0); if (v == null) return;
+  // Le capteur tremble : on lisse un peu.
+  heading = heading == null ? v : (heading + turn(v, heading) * 0.35 + 360) % 360;
+  frame ||= requestAnimationFrame(() => { frame = 0; for (const d of dials) { if (d.el.isConnected) { d.seen = true; aim(d); } else if (d.seen || Date.now() - d.at > 5000) dials.delete(d); } });
+}
+const turnEvent = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation';
+async function sense() {
+  if (sensing || !window.DeviceOrientationEvent) return sensing;
+  try { if (DeviceOrientationEvent.requestPermission && (await DeviceOrientationEvent.requestPermission()) !== 'granted') return false; } catch { return false; }
+  sensing = true; store('tp-boussole', '1'); addEventListener(turnEvent, onTurn);
+  return true;
+}
+document.addEventListener('visibilitychange', () => { if (!sensing) return; if (document.hidden) removeEventListener(turnEvent, onTurn); else addEventListener(turnEvent, onTurn); });
+setTimeout(() => { if (store('tp-boussole') || !window.DeviceOrientationEvent?.requestPermission) sense(); }, 1500);
+function dial(p, deg, big) {
+  const rose = h('span', { class: 'rose' }, [0, 90, 180, 270].map((x) => h('i', {}, dir(x)[0].toUpperCase()))), needle = icon('arrow', 0), el = h('span', { class: `dial${big ? ' big' : ''}` }, rose, needle), d = { el, rose, needle, p, deg, at: Date.now(), ...(big && { say: h('b', { class: 'aim' }), far: h('span', { class: 'aimfar' }) }) };
+  dials.add(d); aim(d);
+  return big ? [el, d.say, d.far] : el;
+}
+async function compass(t) {
+  const ok = sense(), note = h('p', { class: 'note' });
+  sheet(t.name || 'Boussole', h('div', { class: 'compass' }, dial(t.p, vector(pos, t.p).deg, true)), note);
+  const on = await ok;
+  setTimeout(() => { if (heading == null) note.textContent = on ? 'Pas de boussole sur cet appareil : le haut de l’écran est le nord.' : 'Sans accès aux mouvements du téléphone, le haut de l’écran est le nord.'; }, on ? 1200 : 0);
 }
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
 const apple = () => (store('tp-plans') || (/iPhone|iPad|Mac/.test(navigator.userAgent) ? 'apple' : 'google')) === 'apple';
@@ -398,8 +433,8 @@ const rames = {};
 const realCars = (i, n = 0) => rames[i.id]?.list.find((x) => x.leg === n)?.cars;
 async function loadRame(i) {
   const soon = new Date(i.start) - Date.now();
-  if (!navigator.onLine || soon > 10 * 3600e3 || endOf(i) < Date.now() || !(i.live?.type === 'ch' || i.legs?.some((l) => l.ch || /sncb|nmbs|^vr\b/i.test(l.operator || ''))) || rames[i.id]?.at > Date.now() - (realCars(i) ? 15 : 2) * MIN) return false;
-  try { rames[i.id] = { at: Date.now(), list: await api(`rame/${i.id}`) }; return rames[i.id].list.some((x) => x.cars); } catch { return false; }
+  if (!navigator.onLine || soon > 10 * 3600e3 || endOf(i) < Date.now() || !(i.live?.type === 'ch' || i.live?.type === 'uk' || i.legs?.some((l) => l.ch || l.crs || /sncb|nmbs|^vr\b/i.test(l.operator || ''))) || rames[i.id]?.at > Date.now() - (realCars(i) ? 15 : 2) * MIN) return false;
+  try { rames[i.id] = { at: Date.now(), list: await api(`rame/${i.id}`) }; return rames[i.id].list.some((x) => x.cars || x.count); } catch { return false; }
 }
 const sectorOf = (i) => realCars(i)?.find((c) => c.n && c.n === String(seatOf(i)?.coach))?.s;
 const formOf0 = (i) => { const x = FORMS.find(([r]) => r.test(i.title)), way = x?.[2].find(([r]) => r.test(i.title)); return x && { ...x[1], head: way?.[1], dir: way?.[2], flip: !!way && (way[1] === 'first') === (way[2] === 'right') }; };
@@ -479,9 +514,47 @@ const passProps = () => ({ href: passUrl(), ...(passUrl().startsWith('https') ? 
 const passLink = (cls, label = 'Pass', pic = 'pass') => h('a', { class: `btn ${cls}`, ...passProps() }, icon(pic), label);
 const needsPass = (i) => i.type === 'train' && !me.viewer && !APPS[i.app] && items().some((x) => (x.info || []).some((t) => /\bpass\b/i.test(t)));
 function passRow(d) {
-  const key = `tp-ticket-${me.who}-${d}`, on = items().some((i) => i.day === d && needsPass(i) && endOf(i) > Date.now());
+  const key = `tp-ticket-${me.who}-${d}`, on = items().some((i) => i.day === d && i.pass !== false && needsPass(i) && endOf(i) > Date.now());
   if (!on || d < today() || d > plus(today(), 1) || store(key)) return null;
   return h('div', { class: 'ask pass' }, icon('pass'), h('a', passProps(), `Crée ton ticket Interrail du ${Number(d.slice(8))}.${d.slice(5, 7)}`), h('button', { onclick: () => { store(key, '1'); render(); } }, 'Fait'));
+}
+
+// Compteur des jours de pass : ce qu'il faut garder pour rentrer, et ce qui reste pour le plaisir.
+const passNow = (list = items()) => (me.trip?.pass?.days && !me.viewer ? passPlan(list, me.trip.pass, Date.now()) : null);
+const nDays = (n) => `${n} jour${n > 1 ? 's' : ''}`;
+function passState(p) {
+  if (!p.home) return ['bad', `Il manque ${nDays(p.used + p.must - p.total)} pour rentrer`];
+  if (p.free < 0) return ['bad', `${nDays(-p.free)} bonus en trop`];
+  return ['good', p.must ? 'Assez de jours pour rentrer' : 'Aucun jour à garder'];
+}
+function passBar(d) {
+  const p = passNow(); if (!p) return null;
+  const n = p.list.findIndex((x) => x.day === d), x = p.list[n], [tone, say] = passState(p);
+  if (!x && p.free > 0 && tone === 'good') return null;
+  const head = x ? `Jour de pass ${n + 1} sur ${p.total}${x.state === 'bonus' || me.trip.pass.bonus?.includes(d) ? ' · bonus' : ''}` : 'Sans pass ce jour-là';
+  return h('button', { class: `ask pday ${tone}`, onclick: passSheet }, icon('pass'), h('span', {}, head, h('small', { class: 'sub' }, x || tone === 'bad' ? say : 'Tous les jours du pass sont pris')), icon('next'));
+}
+const setPass = (pass) => { const trip = { ...me.trip, pass }; return post('trip', trip, 'PUT').then(() => { me.trip = trip; render(); passSheet(); }).catch((e) => alert(e.message)); };
+function passSheet() {
+  const p = passNow() || passPlan(items(), null, Date.now()), pass = me.trip.pass || {}, [tone, say] = passState(p), left = Math.max(0, p.free);
+  const pick = h('select', { id: 'pjours', onchange: (e) => setPass({ ...pass, days: Number(e.target.value) || undefined }) }, [0, 4, 5, 7, 10, 15].map((n) => h('option', { value: n, selected: n === p.total }, n ? nDays(n) : 'Pas de pass')));
+  const dots = [...p.list.map((x) => x.state), ...Array(left).fill('free')], word = { used: 'Utilisé', must: 'Pour rentrer', bonus: 'Bonus' };
+  sheet('Jours du pass', p.total > 0 && [h('div', { class: `pstate ${tone}` }, h('b', {}, say), h('span', {}, [`${p.used} utilisé${p.used > 1 ? 's' : ''}`, p.must && `${p.must} pour rentrer`, p.bonus && `${p.bonus} bonus`, left ? `${left} libre${left > 1 ? 's' : ''}` : 'aucun libre'].filter(Boolean).join(' · ')), h('div', { class: 'pdots', 'aria-hidden': 'true' }, dots.map((k, n) => h('i', { class: `${k}${n >= p.total ? ' over' : ''}` })))),
+    h('div', { class: 'menu pdays' }, days().map((d) => {
+      const x = p.list.find((y) => y.day === d), extra = pass.bonus?.includes(d), date = new Intl.DateTimeFormat(document.documentElement.lang === 'en' ? 'en-GB' : 'fr-CH', { weekday: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${d}T12:00Z`));
+      if (!x) return h('div', { class: 'pnone' }, h('b', {}, date), h('span', {}, 'Pas de train'), h('small', {}, p.free > 0 ? 'Libre' : 'Bloqué'));
+      const rides = h('span', {}, x.items.map((i) => split(i)[0]).join(', '));
+      return x.state === 'used' ? h('div', {}, h('b', {}, date), rides, h('small', {}, 'Utilisé')) : h('button', { 'aria-pressed': String(!!extra), onclick: () => setPass({ ...pass, bonus: extra ? pass.bonus.filter((y) => y !== d) : [...(pass.bonus || []), d] }) }, h('b', {}, date), rides, h('small', { class: `ptag ${x.state}${x.ok === false ? ' over' : ''}` }, x.ok === false ? 'Bonus en trop' : word[x.state]));
+    })),
+    h('p', { class: 'note' }, 'Touche un jour pour passer de « Pour rentrer » à « Bonus ». Un train de nuit ne compte que le jour du départ.')],
+  h('label', { for: 'pjours' }, 'Mon pass'), pick);
+}
+// Avant d'ajouter un trajet : prend-il un jour de trop ?
+function passWarn(legs) {
+  const now = passNow(), rides = legs.filter((l) => l.mode === 'train'); if (!now || !rides.length) return null;
+  const next = passNow([...items(), { id: '?', type: 'train', start: rides[0].start, legs }]);
+  if (next.planned === now.planned) return h('p', { class: 'pnote' }, icon('pass'), 'Aucun jour de pass en plus');
+  return h('p', { class: `pnote${next.free < 0 ? ' warn' : ''}` }, icon('pass'), next.free < 0 ? (next.home ? 'Prend un jour de trop sur ton pass' : 'Prend un jour de pass gardé pour rentrer') : `Prend un jour de pass, il en reste ${next.free}`);
 }
 
 // ---- chemin d'un transfert, dessiné dans l'étape
@@ -547,7 +620,7 @@ function hero(i) {
     train && leg(i, moving),
     v && [gateSteps(v), gateMap(v)],
     !v && !train && !away && i.type !== 'hotel' && h('p', { class: 'say' }, h('span', { id: 'tick' }, big), ` ${small}`),
-    !v && away && !away.here && h('div', { class: 'way' }, icon('arrow', away.deg), h('p', {}, h('b', {}, w?.from ? far(w.dist / 1000) : away.dist), h('span', {}, w?.from ? `${w.min} min à pied` : `${away.dir}${away.walk ? ` · ${away.walk} min à pied` : ''}`))),
+    !v && away && !away.here && h('div', { class: 'way' }, h('button', { class: 'dialb', 'aria-label': 'Boussole', onclick: () => compass(target(i)) }, dial(target(i).p, away.deg)), h('p', {}, h('b', {}, w?.from ? far(w.dist / 1000) : away.dist), h('span', {}, w?.from ? `${w.min} min à pied` : `${away.dir}${away.walk ? ` · ${away.walk} min à pied` : ''}`))),
     !train && w && h('div', {}, w.legs && !w.from && h('p', { class: 'say' }, `${w.min} min${w.legs.every((l) => l.mode === 'walk') ? ' à pied' : ''}`), !w.from && chain(w.legs), miniMap(i, w, t)),
     !v && away?.here && h('p', { class: 'say' }, 'Tu y es.'),
     s && h('button', { class: 'seat', onclick: () => details(i) }, h('span', {}, h('small', {}, 'Voiture'), s.coach), h('span', {}, h('small', {}, s.room ? 'Cabine' : 'Place'), s.room || s.seat), floor(i) && h('span', { class: 'deckname' }, h('small', {}, 'Étage'), floor(i)), icon('next')),
@@ -576,10 +649,11 @@ function sheetMap(track, load) {
 function unitRow(i) {
   const d = good(i), [, id, date] = String(d?.uid || '').match(/^gb-nr:(\w+):(\d{4}-\d\d-\d\d)$/) || [], out = { target: '_blank', rel: 'noopener noreferrer' };
   if (!id) return (i.legs || []).map((l) => [l, wagonPage(l)]).filter(([, url]) => url).map(([l, url]) => h('a', { href: url, ...out }, icon('coach'), h('span', {}, `Voitures · ${l.line}`, h('small', { class: 'sub' }, '1re, 2e, bar et places · vagonWEB')), icon('out')));
+  const count = d.cars || realCars(i)?.length || rames[i.id]?.list.find((x) => x.count)?.count;
   const sub = h('small', { class: 'sub' }, 'Dessin de la rame · Realtime Trains'), b = toBuy(legsOf(i))[0];
   // Aucun billet de 1re vendu sur ce trajet : le train n'en a pas.
   if (b) priceOf(b).then((x) => { const p = x?.price; if (p?.src === 'BR Fares' && p.second && !p.first) sub.textContent = `2e classe seulement · ${sub.textContent}`; }).catch(() => {});
-  return h('a', { href: `https://www.realtimetrains.co.uk/service/gb-nr:${id}/${date}/detailed`, ...out }, icon('coach'), h('span', {}, d.cars ? `${d.cars} voiture${d.cars > 1 ? 's' : ''}` : 'Voitures du train', sub), icon('out'));
+  return h('a', { href: `https://www.realtimetrains.co.uk/service/gb-nr:${id}/${date}/detailed`, ...out }, icon('coach'), h('span', {}, count ? `${count} voiture${count > 1 ? 's' : ''}` : 'Voitures du train', sub), icon('out'));
 }
 // ---- changements d'un trajet en plusieurs trains
 const lineName = (l) => [l.line || l.operator, l.headsign && `vers ${l.headsign}`].filter(Boolean).join(' ');
@@ -877,6 +951,7 @@ function details(i) {
       i.type === 'train' && i.stop && (!me.viewer || i.spots?.length > 0) && act('eye', i.spots?.length ? `Repères (${i.spots.length})` : 'Repères sur la ligne', { onclick: () => spotSheet(i.id) }),
       t?.p && act('find', 'Trajet jusqu’ici', { onclick: () => { search.to = { name: t.name, lat: t.p[0], lon: t.p[1] }; search.from = null; back(); go('go'); find(); } }),
       i.legs && i.legs.length > 1 && act('route', 'Correspondances', { onclick: () => sheet('Correspondances', legsView(i.legs)) }),
+      !me.viewer && gbSeat(i) && h('button', { onclick: () => gbSheet(i, gbSeat(i)) }, icon('coach'), h('span', {}, 'Réserver une place', h('small', { class: 'sub' }, 'Facultatif, gratuit avec un pass')), icon('next')),
       unitRow(i),
       known && act('board', `Départs à ${i.live.type === 'ch' ? i.live.from.split(' ')[0] : i.from}`, { onclick: () => board(i) }),
       known && !ride && act('route', 'Arrêts du train', { onclick: () => stops(i) }),
@@ -884,9 +959,10 @@ function details(i) {
         i.book && act('ticket', i.book.url ? `Gérer sur ${i.book.name}` : `Réservation ${i.book.name}`, { onclick: () => booking(i) }),
         eco && h('button', { onclick: carbonSheet }, icon('leaf'), h('span', {}, 'CO₂'), h('small', {}, `${kg(eco.train)} kg${eco.plane ? `, avion ${kg(eco.plane)} kg` : ''}`)),
         links.map(([label, url]) => act(url.startsWith('tel:') ? 'bell' : 'plan', label, { href: url, target: '_blank', rel: 'noopener noreferrer' })),
+        i.type === 'train' && passNow() && h('button', { 'aria-pressed': String(i.pass !== false), onclick: () => patchItem(i, { pass: i.pass === false ? undefined : false }) }, icon('pass'), h('span', {}, 'Avec le pass'), h('small', {}, i.pass === false ? 'Non' : 'Oui')),
         !me.viewer && i.type === 'train' && resRows(i),
         !me.viewer && (docsFor(i).length > 0 || i.type !== 'train' || tid === 'main' || APPS[i.app]) && act('ticket', docsFor(i).length ? 'Ajouter un billet' : 'Billet', { onclick: () => ticketWhere(i) }),
-        !me.viewer && i.type === 'train' && i.custom && !i.legs?.length && act('coach', 'Voiture et place', { onclick: () => seatForm(i) }),
+        !me.viewer && i.type === 'train' && i.custom && ridesOf(i).length === 1 && act('coach', 'Voiture et place', { onclick: () => seatForm(i) }),
         canEdit(i) && h('button', { class: 'danger', onclick: () => confirm(`Retirer « ${i.title} » ?`) && saveTrip({ ...me.trip, gone: [i.id], items: me.trip.items.filter((x) => x.id !== i.id) }) }, 'Retirer cette étape')))));
 }
 // Les codes à recopier sont affichés à côté du lien : la page de l'opérateur ne permet pas de les pré-remplir.
@@ -947,7 +1023,7 @@ function viewDay() {
   const t = today(), now_ = day === t && top, all = onDay(day).filter((i) => i !== now_), past = day === t ? all.filter((i) => endOf(i) < Date.now()) : [], list = all.filter((i) => !past.includes(i));
   const morrow = now_ && !list.length && days().includes(plus(t, 1)) ? onDay(plus(t, 1)).filter((i) => i.day > t && i !== now_).slice(0, 2) : [], over = !nextItem() && !now_ && day === days().at(-1) && day <= t;
   return h('section', { class: 'panel' },
-    quotaBar(), weatherBar(day, day === t), passRow(day),
+    quotaBar(), weatherBar(day, day === t), passBar(day), passRow(day),
     !over && pushState() === 'ask' && h('button', { class: 'ask', onclick: enablePush }, icon('bell'), h('span', {}, 'Être prévenu des départs et des retards'), icon('next')),
     over && h('div', { class: 'current' }, viewEnd()),
     now_ && [h('div', { class: 'current' }, hero(now_)), tools(now_)],
@@ -1160,7 +1236,7 @@ function openRoute(r) {
   sheet(`${hm(s.start)} → ${hm(s.stop)}`, sheetMap(null, async () => {
     const f = search.from || { lat: pos[0], lon: pos[1] }, at = (p) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
     return (await api(`shape?${new URLSearchParams({ from: at(f), to: at(search.to), time: new Date(r.start).toISOString() })}`)).map((l) => Object.assign(decode(l.g, l.p), { walk: l.mode === 'walk' }));
-  }), legsView(s.legs), bikeRows(r.legs), buyRows(r.legs), a && !me.guest && h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => {
+  }), legsView(s.legs), passWarn(r.legs), bikeRows(r.legs), buyRows(r.legs), a && !me.guest && h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => {
     const single = ride.length === 1;
     addTo({
       id: `x${Date.now().toString(36)}`, by: me.who, custom: true, type: 'train', day: a.start.slice(0, 10), title: `${single ? /^[A-Z]{2,}\s?\d/.test(a.line || '') && !a.crs ? a.line : a.line && a.operator && !a.line.includes(a.operator) ? `${a.operator} ${a.line}` : a.operator || a.line : 'Trajet'} · ${name(search.from, a.from)} → ${name(search.to, b.to)}`,
@@ -1307,16 +1383,20 @@ function transferForm(c) {
     if (amount > 0) keep({ id: c.id || newId(), title: 'Versement', cat: 'versement', amount, currency: 'CHF', payer: c.payer, split: c.split, day: e.target.day.value }); else e.target.amount.focus();
   } }, h('p', { class: 'flow' }, NAMES[c.payer], icon('next'), NAMES[c.split]), amountField(c.amount.toFixed(2)), h('p', { class: 'unit' }, 'CHF'), dayField(c), h('button', { class: 'primary' }, 'Enregistrer le versement')), erase(c));
 }
-// Détail : coût par catégorie, et ce que chacun a avancé par rapport à sa part.
+// Détail : d'où sort la part de chacun, puis le coût par catégorie.
 function costSheet() {
-  const list = costs(), real = list.filter((c) => !isTransfer(c)), { total } = shares(list, 'owner');
+  const list = costs(), real = list.filter((c) => !isTransfer(c)), { total } = shares(list, 'owner'), duo = PAIR, of = Object.fromEntries(duo.map((w) => [w, sharesOf(list, w)]));
   const by = CATS.map((k) => [k, real.filter((c) => catOf(c) === k).reduce((n, c) => n + cents(c.chf), 0) / 100]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
-  const sum = (l) => l.reduce((n, c) => n + cents(c.chf), 0) / 100;
-  const line = (label, get) => h('tr', {}, h('th', { scope: 'row' }, label), ['owner', 'partner'].map((w) => h('td', {}, chf(get(w)))));
-  const sent = list.some(isTransfer), fx = me.fx;
-  sheet(`${chf(total)} CHF`, h('ul', { class: 'split' }, by.map(([k, n]) => { const bar = h('i', {}); bar.style.width = `${Math.max(2, (100 * n) / by[0][1])}%`; bar.style.background = CAT[k][2]; return h('li', {}, catBadge(k), h('div', {}, h('p', {}, h('b', {}, CAT[k][0]), h('span', {}, chf(n))), bar)); })),
-    h('table', { class: 'sums' }, h('thead', {}, h('tr', {}, h('td', {}), PAIR.map((x) => h('th', { scope: 'col' }, NAMES[x])))), h('tbody', {},
-      line('Payé', (w) => sum(real.filter((c) => c.payer === w))), line('Sa part', (w) => shares(list, w).mine), sent && line('Versé', (w) => sum(list.filter((c) => isTransfer(c) && c.payer === w))))),
+  const line = (label, get, cls, sub) => h('tr', { class: cls }, h('th', { scope: 'row' }, label, sub && h('small', {}, sub)), duo.map((w) => h('td', {}, get(of[w], w))));
+  const s = settle(list, 'owner'), sent = list.some(isTransfer), fx = me.fx, owes = s > 0 ? 'partner' : 'owner', minus = (n) => (n ? `−${chf(n)}` : chf(0));
+  sheet(`${chf(total)} CHF`,
+    h('table', { class: 'sums' }, h('thead', {}, h('tr', {}, h('td', {}), duo.map((w) => h('th', { scope: 'col' }, NAMES[w])))), h('tbody', {},
+      line('En commun', (x) => chf(x.half), null, `${chf(of.owner.common)} ÷ 2`), line('Pour soi seul', (x) => chf(x.alone)), line('Sa part', (x) => chf(x.mine), 'eq'),
+      line('Déjà payé', (x) => minus(x.paid)), sent && line('Versements', (x) => (x.sent - x.got > 0 ? minus(x.sent - x.got) : `+${chf(x.got - x.sent)}`)))),
+    h('p', { class: 'due' }, Math.abs(s) < 0.05 ? 'Comptes à jour' : [h('span', {}, `${NAMES[owes]} doit à ${NAMES[other(owes)]}`), h('b', {}, `${chf(Math.abs(s))} CHF`)]),
+    duo.map((w) => of[w].own.length && [h('h3', { class: 'group' }, `Pour ${NAMES[w]} seul`), h('div', { class: 'menu' }, of[w].own.map((c) => h('button', { onclick: () => costForm(c) }, h('span', {}, c.title, c.payer !== w && h('small', { class: 'sub' }, `Payé par ${NAMES[c.payer]}`)), h('small', {}, chf(c.chf)))))]),
+    h('h3', { class: 'group' }, 'Par catégorie'),
+    h('ul', { class: 'split' }, by.map(([k, n]) => { const bar = h('i', {}); bar.style.width = `${Math.max(1.5, (100 * n) / total)}%`; bar.style.background = CAT[k][2]; return h('li', {}, catBadge(k), h('div', {}, h('p', {}, h('b', {}, CAT[k][0]), h('span', {}, chf(n), h('small', {}, `${Math.round((100 * n) / total)} %`))), h('div', { class: 'jauge' }, bar))); })),
     fx?.at && h('p', { class: 'note' }, `1 £ = ${fx.GBP.toFixed(4)} CHF · 1 € = ${fx.EUR.toFixed(4)} CHF`));
 }
 // ---- portefeuille : billets et dépenses au même endroit
@@ -1447,11 +1527,22 @@ function ticketWhere(i) {
       h('button', { onclick: () => sheet('Ouvrir une autre app', h('ol', { class: 'steps' }, h('li', {}, 'Touche « Créer le raccourci ».'), h('li', {}, 'Cherche l’action « Ouvrir l’app » et choisis celle de ton billet.'), h('li', {}, 'Renomme le raccourci : Billet.')), h('div', { class: 'acts' }, h('a', { class: 'btn line', href: 'shortcuts://create-shortcut' }, 'Créer le raccourci'), h('button', { class: 'primary', onclick: () => patchItem(i, { app: 'autre' }) }, 'C’est fait'))) }, icon('out'), h('span', {}, 'Il est dans une autre app'), icon('next')),
       i.app && h('button', { class: 'danger', onclick: () => patchItem(i, { app: null }) }, 'Retirer le lien')));
 }
+// Sa place, et celle de l'autre quand on voyage à deux : un seul réserve souvent pour les deux.
 function seatForm(i) {
-  const s = seatOf(i) || {};
-  sheet('Voiture et place', h('form', { onsubmit: (e) => { e.preventDefault(); const c = e.target.coach.value.trim(), n = e.target.seat.value.trim(); patchItem(i, { seats: { ...i.seats, [me.who]: c || n ? { coach: c, seat: n } : undefined } }); } },
-    h('div', { class: 'two' }, h('div', {}, h('label', { for: 'p1' }, 'Voiture'), h('input', { id: 'p1', name: 'coach', maxlength: 6, value: s.coach || '' })), h('div', {}, h('label', { for: 'p2' }, 'Place'), h('input', { id: 'p2', name: 'seat', maxlength: 8, value: s.seat || '' }))), h('button', { class: 'primary' }, 'Enregistrer')));
+  const all = tid === 'main' && PAIR.length > 1 && PAIR.includes(me.who) ? [me.who, other(me.who)] : [me.who];
+  sheet('Voiture et place', h('form', { onsubmit: (e) => {
+    e.preventDefault();
+    const seats = { ...i.seats };
+    for (const w of all) { const c = e.target[`coach-${w}`].value.trim(), n = e.target[`seat-${w}`].value.trim(); seats[w] = c || n ? { coach: c, seat: n } : undefined; }
+    patchItem(i, { seats });
+  } }, all.map((w) => { const s = i.seats?.[w] || {}, who = all.length > 1 ? `, ${NAMES[w]}` : ''; return h('div', { class: 'two' }, h('div', {}, h('label', { for: `p1-${w}` }, `Voiture${who}`), h('input', { id: `p1-${w}`, name: `coach-${w}`, maxlength: 6, value: s.coach || '' })), h('div', {}, h('label', { for: `p2-${w}` }, `Place${who}`), h('input', { id: `p2-${w}`, name: `seat-${w}`, maxlength: 8, value: s.seat || '' }))); }), h('button', { class: 'primary' }, 'Enregistrer')));
 }
+// Grande-Bretagne : la place est gratuite avec un pass, et le site de GWR la donne pour toutes les compagnies (mode d'emploi de Seat61).
+const gbSeat = (i) => i.type === 'train' && !seatOf(i) && startOf(i) > Date.now() && ridesOf(i).find((l) => reservable(`${l.operator || ''} ${split(i)[1] || ''}`, l.crs || i.live?.type === 'uk'));
+const gbSheet = (i, l) => sheet('Réserver une place', h('p', { class: 'said' }, `${short(l.from)} → ${short(l.to)}, ${dayName(i.day)} à ${hm(l.start)}`),
+  h('ol', { class: 'steps' }, h('li', {}, 'Ouvre gwr.com et connecte-toi (compte gratuit).'), h('li', {}, 'Va dans My account, puis My journeys.'), h('li', {}, 'Touche Make a reservation, puis Next.'), h('li', {}, 'Choisis ton train, puis First ou Standard selon ton pass.'), h('li', {}, 'Note la voiture et la place affichées.')),
+  h('p', { class: 'note' }, 'Gratuit et facultatif avec un pass. Marche pour toutes les compagnies britanniques qui prennent des réservations, et aussi au guichet.'),
+  h('div', { class: 'acts' }, h('a', { class: 'btn primary', href: 'https://www.gwr.com/', target: '_blank', rel: 'noopener noreferrer' }, icon('out'), 'Ouvrir gwr.com'), h('button', { class: 'line', onclick: () => seatForm(i) }, 'J’ai ma place')));
 
 // ---- places réservées chez ČD (chemins de fer tchèques) pour les trains allemands, et place de secours dans le train suivant
 const CD = { buy: 'https://www.cd.cz/en/', cancel: 'https://www.cd.cz/en/eshop/vraceni-a-vymena/' };
@@ -1733,6 +1824,7 @@ async function menu() {
   });
   sheet(tripName(me.trips?.find((x) => x.id === tid) || { id: tid }), h('div', { class: 'menu' },
     !me.guest && act('person', me.viewer ? 'Personnes' : 'Nom, personnes et droits', { onclick: () => manage(tid) }),
+    trains && !me.viewer && act('pass', 'Jours du pass', { onclick: passSheet }),
     trains && !me.viewer && act('money', 'Pass ou billets', { onclick: priceSheet }),
     trains && act('leaf', 'CO₂ du voyage', { onclick: carbonSheet }),
     checks.length > 0 && act('ok', 'À prendre', { onclick: () => sheet('À prendre', h('div', { class: 'menu' }, checks)) }),
@@ -1751,7 +1843,7 @@ function passSetting() {
     h('div', { class: 'menu' }, h('a', { href: 'https://apps.apple.com/app/id579547877', target: '_blank', rel: 'noopener noreferrer', onclick: done('store') }, h('span', {}, 'Passer par l’App Store'), icon('out'))));
 }
 async function account() {
-  const boss = PAIR.includes(me.who), rtt = h('small', {}, '…'), note = h('small', {}, { on: 'Activées', ask: 'Activer', install: 'Activer', denied: 'Bloquées', none: 'Indisponibles' }[pushState()]), out = h('button', { class: 'danger', onclick: logout }, 'Se déconnecter');
+  const boss = PAIR.includes(me.who), rtt = h('small', {}, '…'), nre = h('small', {}, '…'), note = h('small', {}, { on: 'Activées', ask: 'Activer', install: 'Activer', denied: 'Bloquées', none: 'Indisponibles' }[pushState()]), out = h('button', { class: 'danger', onclick: logout }, 'Se déconnecter');
   if (me.guest) return sheet(me.name, h('p', { class: 'said' }, `Pour ajouter tes trajets, demande un code à ${NAMES[PAIR[0]]}.`), h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: unlockForm }, 'Entrer mon code')), h('div', { class: 'menu' }, out));
   sheet(me.name, h('div', { class: 'menu' },
     h('button', { onclick: () => { if (pushState() === 'on') register(true).catch((e) => alert(e.message)); else enablePush().then(() => { note.textContent = pushState() === 'on' ? 'Activées' : 'Activer'; }); } }, h('span', {}, 'Notifications'), note),
@@ -1760,16 +1852,20 @@ async function account() {
     h('button', { onclick: () => newLink(me.who) }, h('span', {}, 'Changer mon code'), icon('next'))),
   boss && h('h3', { class: 'group' }, 'Administration'), boss && h('div', { class: 'menu' },
     act('person', 'Personnes et invitations', { onclick: people }),
-    h('button', { onclick: rttForm }, icon('key'), h('span', {}, 'Realtime Trains'), rtt),
+    h('button', { onclick: () => keyForm('rtt') }, icon('key'), h('span', {}, 'Realtime Trains'), rtt),
+    h('button', { onclick: () => keyForm('nre') }, icon('key'), h('span', {}, 'National Rail'), nre),
     h('button', { onclick: quotaSheet }, icon('speed'), h('span', {}, 'Limites des services'), h('small', {}, full().length ? 'Presque atteintes' : '✓')),
     act('plus', 'Importer un zip', { onclick: async () => { if (tid !== 'main') { back(); await openTrip('main'); } pickZip(); } })),
   h('div', { class: 'menu' }, out));
-  if (boss) try { const { ok, set } = await api('rtt', {}, 'main'); rtt.textContent = !set ? 'Sans clé' : ok ? '✓' : ok === false ? 'Clé refusée' : 'Sans réponse'; } catch (e) { rtt.textContent = e.message; }
+  if (boss) for (const [k, el] of [['rtt', rtt], ['nre', nre]]) api(k, {}, 'main').then(({ ok, set }) => { el.textContent = !set ? 'Sans clé' : ok ? '✓' : ok === false ? 'Clé refusée' : 'Sans réponse'; }).catch((e) => { el.textContent = e.message; });
 }
-function rttForm() {
-  sheet('Realtime Trains', h('form', { onsubmit: async (e) => {
+// Clés gratuites des chemins de fer britanniques. National Rail donne la rame avec ses classes.
+const KEYS = { rtt: ['Realtime Trains'], nre: ['National Rail', 'https://raildata.org.uk/', ['Crée un compte gratuit sur Rail Data Marketplace.', 'Abonne-toi au produit « Live Departure Board ».', 'Copie la « Consumer key » de l’onglet Specification.']] };
+function keyForm(k) {
+  const [name, url, how] = KEYS[k];
+  sheet(name, how && h('ol', { class: 'steps' }, how.map((t) => h('li', {}, t))), url && h('div', { class: 'menu' }, h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, h('span', {}, 'Rail Data Marketplace'), icon('out'))), h('form', { onsubmit: async (e) => {
     e.preventDefault();
-    try { const r = await post('rtt', { token: e.target.token.value }); if (r.ok === false) alert('Clé refusée par Realtime Trains.'); account(); } catch (err) { alert(err.message); }
+    try { const r = await post(k, { token: e.target.token.value }, 'POST', 'main'); if (r.ok === false) alert(`Clé refusée par ${name}.`); account(); } catch (err) { alert(err.message); }
   } }, h('label', { for: 'r1' }, 'Nouvelle clé'), h('input', { id: 'r1', name: 'token', type: 'password', autocomplete: 'off', required: true }), h('button', { class: 'primary' }, 'Enregistrer')));
 }
 // ---- personnes : ajouter, donner un code, retirer

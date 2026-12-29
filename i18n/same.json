@@ -154,5 +154,13 @@
  "Avanti",
  "Lumo",
  "National Rail",
- "rows trips"
+ "rows trips",
+ "ask pday {0}",
+ "pstate {0}",
+ "menu pdays",
+ "ptag {0}{1}",
+ "Rail Data Marketplace",
+ "Cancelled",
+ "On time",
+ "National Rail {0}"
 ]

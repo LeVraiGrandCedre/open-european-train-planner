@@ -49,6 +49,34 @@ test('dépenses : les deux parts font exactement le total, versements exclus', (
 test('dépenses : payé moins part vaut le solde, au centime près', () => check(fc.property(fc.array(full.filter((c) => c.cat !== 'versement'), { maxLength: 60 }), fc.constantFrom('owner', 'partner'), (l, w) => {
   const paid = l.filter((c) => c.payer === w).reduce((n, c) => n + calc.cents(c.chf), 0); assert.ok(Math.abs(paid - calc.cents(calc.shares(l, w).mine) - calc.cents(calc.balance(l, w))) <= 1);
 })));
+test('dépenses : la part se recompose, et le solde en sort au centime exact', () => check(fc.property(fc.array(full.filter((c) => c.cat !== 'versement' || (c.split !== 'both' && c.split !== c.payer)), { maxLength: 60 }), fc.constantFrom('owner', 'partner'), (l, w) => {
+  const x = calc.sharesOf(l, w), o = calc.sharesOf(l, w === 'partner' ? 'owner' : 'partner'), c = calc.cents;
+  assert.equal(c(x.half) + c(x.alone), c(x.mine)); assert.equal(c(x.half) + c(o.half), c(x.common)); assert.equal(c(x.common) + c(x.alone) + c(o.alone), c(calc.shares(l, w).total));
+  assert.equal(c(x.paid) + c(x.sent) - c(x.got) - c(x.mine), c(calc.balance(l, w)));
+})));
+test('jours de pass : le retour passe avant le bonus', () => {
+  const T = (id, a, o) => ({ id, type: 'train', day: a.slice(0, 10), start: `${a}+00:00`, ...o }), items = [T('a', '2030-05-01T08:00'), T('n', '2030-05-01T22:00', { stop: '2030-05-02T08:00+00:00' }), T('b', '2030-05-02T12:00'), T('c', '2030-05-03T08:00'), T('d', '2030-05-05T08:00')], at = Date.parse('2030-05-02T09:00Z');
+  const p = calc.passPlan(items, { days: 4, bonus: ['2030-05-02'] }, at); assert.deepEqual([p.used, p.must, p.bonus, p.free, p.home, p.planned], [1, 2, 1, 0, true, 4]);
+  const q = calc.passPlan(items, { days: 3, bonus: ['2030-05-02'] }, at); assert.deepEqual([q.home, q.free, q.list[1].ok], [true, -1, false]);
+  assert.equal(calc.passPlan(items, { days: 3, bonus: ['2030-05-02'] }, Date.parse('2030-05-02T13:00Z')).home, false);
+  assert.equal(calc.passPlan(items.map((i) => (i.id === 'b' ? { ...i, pass: false } : i)), { days: 3 }, at).free, 0); assert.equal(calc.passPlan([], null, at).planned, 0);
+  check(fc.property(fc.array(fc.record({ d: fc.integer({ min: 1, max: 28 }), b: fc.boolean() }), { maxLength: 12 }), fc.integer({ min: 0, max: 15 }), fc.integer({ min: 1, max: 28 }), (l, n, t) => {
+    const D = (x) => `2030-06-${String(x).padStart(2, '0')}`, r = calc.passPlan(l.map((x, k) => T(`x${k}`, `${D(x.d)}T10:00`)), { days: n, bonus: l.filter((x) => x.b).map((x) => D(x.d)) }, Date.parse(`${D(t)}T12:00Z`));
+    assert.equal(r.used + r.must + r.bonus, new Set(l.map((x) => x.d)).size); assert.equal(r.free, n - r.planned); assert.equal(r.home, r.used + r.must <= n);
+  }));
+});
+test('boussole : plus court chemin, iPhone et Android', () => {
+  check(fc.property(fc.integer({ min: -720, max: 720 }), fc.integer({ min: 0, max: 359 }), (a, b) => { const t = calc.turn(a, b); assert.ok(t >= -180 && t < 180); assert.equal((((t + b - a) % 360) + 360) % 360, 0); }));
+  assert.equal(calc.turn(10, 350), 20); assert.equal(calc.turnText(calc.turn(10, 350)), 'Un peu à droite'); assert.equal(calc.turnText(-90), 'À gauche'); assert.equal(calc.turnText(-170), 'Derrière toi');
+  assert.equal(calc.headingOf({ webkitCompassHeading: 90, webkitCompassAccuracy: 10 }, 270), 0); assert.equal(calc.headingOf({ webkitCompassHeading: 90, webkitCompassAccuracy: -1 }), null); assert.equal(calc.headingOf({ absolute: true, alpha: 270 }), 90); assert.equal(calc.headingOf({ absolute: false, alpha: 270 }), null);
+});
+test('places britanniques : grandes lignes seulement', () => { assert.ok(calc.reservable('Avanti West Coast', true)); assert.ok(!calc.reservable('ScotRail', true)); assert.ok(!calc.reservable('Avanti', false)); });
+test('écran britannique : retard, minuit, suppression, classes', () => {
+  const B = (o) => britishRow({ trainServices: [{ std: '23:58', etd: 'On time', ...o }] }, '23:58');
+  assert.equal(B().depDelay, 0); assert.equal(B({ etd: '00:07' }).depDelay, 9); assert.equal(B({ etd: 'Delayed' }).depDelay, null); assert.equal(B({ etd: 'Cancelled' }).cancelled, true); assert.equal(B({ length: 6 }).count, 6); assert.equal(B().count, null);
+  const r = B({ formation: { coaches: [{ number: 'A', coachClass: 'First' }, { number: 'B', coachClass: 'Mixed' }, { number: 'C', coachClass: 'Standard' }] } });
+  assert.equal(r.count, 3); assert.equal(calc.classLine(r.cars), '1re : voitures A, B · 2e : voitures B, C'); assert.equal(britishRow({}, '10:00'), null);
+});
 test('dépenses : le groupement ne perd rien, et la somme des groupes fait le total', () => check(fc.property(fc.array(full, { maxLength: 60 }), day, (l, t) => {
   const g = calc.costGroups(l, t, '2026-12-08'); assert.equal(g.flatMap((x) => x.list).length, l.length); assert.equal(new Set(g.map((x) => x.key)).size, g.length);
   assert.equal(g.reduce((n, x) => n + calc.cents(x.sum), 0), calc.cents(calc.shares(l, 'partner').total)); const d = g.map((x) => x.key).filter((k) => k.length === 10); assert.deepEqual(d, [...d].sort().reverse());
@@ -390,7 +418,7 @@ test('plan de gare : une position se pose au bon endroit, distances et angles co
 }), 300));
 // ================================================= acheter, repères
 import { fare, readBritish, readSwiss, readFrench, sourceOf } from '../src/fares.js';
-import { belgian, finnish } from '../src/live.js';
+import { belgian, finnish, britishRow } from '../src/live.js';
 import { spotNotes } from '../src/notify.js';
 test('acheter : un vendeur par suite de trains, la Suisse aux CFF, la Grande-Bretagne sur la page de tarifs du trajet, jamais de lien douteux', () => {
   const T = (o) => ({ mode: 'train', from: 'A', to: 'B', start: '2027-01-05T10:02+01:00', ...o });
@@ -464,7 +492,7 @@ test('mise à jour : tous les fichiers portent la même version, sinon le télé
 test('lieux : jamais la page du voisin ; la notification dit de quel lieu elle parle', () => {
   const P = (...t) => t.map((title) => ({ title }));
   assert.equal(calc.sameName('Rannoch Moor', P('Glen Etive')), null); assert.equal(calc.sameName('Loch Trèig', P('Loch Lomond', 'Loch Treig')).title, 'Loch Treig'); assert.equal(calc.sameName('Ben Nevis', P('Glen Nevis (hôtel)', 'Ben Nevis')).title, 'Ben Nevis'); assert.equal(calc.sameName('Ben More', P('Ben Vorlich')), null);
-  const i = { ...ride_('2027-01-10T12:00+01:00', '2027-01-10T13:00+01:00'), path: [north.line[0], north.line.at(-1)], spots: [{ id: 'a', n: 'Tour', p: [50.5, 6], who: ['pj'] }] }, at = calc.spotsAlong(i, north, 0, 0)[0].at;
+  const i = { ...ride_('2027-01-10T12:00+01:00', '2027-01-10T13:00+01:00'), path: [north.line[0], north.line.at(-1)], spots: [{ id: 'a', n: 'Tour', p: [50.5, 6], who: ['partner'] }] }, at = calc.spotsAlong(i, north, 0, 0)[0].at;
   assert.equal(spotNotes(i, { depDelay: 0, arrDelay: 0 }, north, at - 3 * MIN)[0].spot, 'a');
 });
 test('vélo : chaque train reçoit une réponse, et l’inconnu reste « à vérifier »', () => {

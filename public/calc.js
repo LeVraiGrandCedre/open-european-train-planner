@@ -1,4 +1,4 @@
-/* v5.2 */
+/* v5.3 */
 // Calculs du carnet, sans page ni réseau : les mêmes fonctions sont vérifiées par tools/tests-voyage.
 export const MIN = 60000;
 export const hm = (s) => s?.slice(11, 16);
@@ -110,6 +110,14 @@ export function vector([a, b], [c, d]) {
 }
 export const DIRS = ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-ouest', 'ouest', 'nord-ouest'];
 export const dir = (deg) => DIRS[Math.round(deg / 45) % 8];
+// ---- boussole. Écart entre le cap du téléphone et la cible : de -180 (gauche) à 180 (droite).
+export const turn = (deg, heading) => ((((deg - heading + 180) % 360) + 360) % 360) - 180;
+export const turnText = (t) => (Math.abs(t) < 15 ? 'Tout droit' : Math.abs(t) > 135 ? 'Derrière toi' : `${Math.abs(t) < 60 ? 'Un peu à ' : 'À '}${t < 0 ? 'gauche' : 'droite'}`);
+// Cap du haut de l'écran, en degrés depuis le nord. iPhone : cap prêt à l'emploi. Android : angle absolu, compté dans l'autre sens. null si le capteur ne connaît pas le nord.
+export function headingOf(e, angle = 0) {
+  const raw = Number.isFinite(e.webkitCompassHeading) ? (e.webkitCompassAccuracy < 0 ? null : e.webkitCompassHeading) : e.absolute && Number.isFinite(e.alpha) ? 360 - e.alpha : null;
+  return raw == null ? null : (((raw + angle) % 360) + 360) % 360;
+}
 // Virgule ou point selon la langue de l'interface.
 export const COMMA = 'décimale ,'.at(-1);
 export const far = (km) => (km < 0.995 ? `${Math.round(km * 100) * 10} m` : `${km.toFixed(1).replace('.', COMMA)} km`);
@@ -231,7 +239,8 @@ export function balance(costs, who) {
     const theirs = c.split === 'both' ? cents(c.chf) : c.split === c.payer ? 0 : 2 * cents(c.chf);
     half += c.payer === who ? theirs : -theirs;
   }
-  return (Math.sign(half) * Math.floor(Math.abs(half) / 2)) / 100 || 0;
+  // Même arrondi que « shares » : payé moins part tombe toujours juste.
+  return (who === 'partner' ? Math.ceil(half / 2) : Math.floor(half / 2)) / 100 || 0;
 }
 // Ce que le voyage coûte en tout et à chacun, versements exclus. Les deux parts font toujours le total.
 export const isTransfer = (c) => c.cat === 'versement' || (!c.cat && c.title === 'Remboursement');
@@ -244,6 +253,12 @@ export function shares(costs, who) {
   }
   const mine = who === 'partner' ? Math.floor(half / 2) : Math.ceil(half / 2);
   return { total: total / 100, mine: mine / 100, other: (total - mine) / 100 };
+}
+// D'où sort la part de quelqu'un : la moitié du commun, plus ce qui n'est que pour lui.
+export function sharesOf(costs, who) {
+  const real = costs.filter((c) => !isTransfer(c)), sum = (l) => l.reduce((n, c) => n + cents(c.chf), 0), own = real.filter((c) => c.split === who);
+  const { mine } = shares(costs, who), alone = sum(own), common = sum(real.filter((c) => c.split === 'both'));
+  return { common: common / 100, half: (cents(mine) - alone) / 100, own, alone: alone / 100, mine, paid: sum(real.filter((c) => c.payer === who)) / 100, sent: sum(costs.filter((c) => isTransfer(c) && c.payer === who)) / 100, got: sum(costs.filter((c) => isTransfer(c) && c.payer !== who)) / 100 };
 }
 // Montant en francs quand aucun nouveau cours n'est nécessaire, sinon null. Corriger un intitulé ne change pas le cours déjà appliqué.
 export function keptChf(c, old) {
@@ -356,6 +371,24 @@ export const PASSES = [
 ];
 export const passPrice = (p, age, cls) => { const n = cls === 'first' ? 0 : 1; return age === 'youth' ? p.youth[n] : age === 'senior' ? Math.round(p.adult[n] * 0.9) : p.adult[n]; };
 
+// Jours d'un pass Interrail « x jours » : un jour est pris dès qu'on monte dans un train ce jour-là, autant de trains qu'on veut.
+// Un train de nuit ne compte que le jour du départ. Ce qui sert à rentrer passe avant les jours bonus.
+export function passPlan(items, pass, now) {
+  const total = Number(pass?.days) || 0, by = new Map();
+  for (const i of items || []) {
+    if (i.type !== 'train' || i.pass === false || !i.start) continue;
+    const legs = (i.legs || []).filter((l) => l.mode === 'train');
+    for (const l of legs.length ? legs : [i]) { const d = l.start.slice(0, 10), x = by.get(d) || { day: d, items: [], done: false }; if (!x.items.includes(i)) x.items.push(i); if (new Date(l.start) <= now) x.done = true; by.set(d, x); }
+  }
+  const list = [...by.values()].sort((a, b) => a.day.localeCompare(b.day)), used = list.filter((x) => x.done).length;
+  for (const x of list) x.state = x.done ? 'used' : pass?.bonus?.includes(x.day) ? 'bonus' : 'must';
+  const must = list.filter((x) => x.state === 'must').length;
+  let room = total - used - must; // ce qui reste pour le plaisir une fois le retour garanti
+  const home = room >= 0;
+  for (const x of list) if (x.state === 'bonus') { x.ok = room > 0; room -= 1; }
+  return { total, list, used, must, bonus: list.filter((x) => x.state === 'bonus').length, home, free: room, planned: list.length };
+}
+
 // Supplément avec un pass, en euros, [2e], [1re] : relevés de Seat61, fin 2026. null : inconnu, à saisir. Seuls les suppléments obligatoires comptent.
 const FEES = [
   [/caledonian|sleeper|nightjet|couchette|nuit/i, null], [/lyria/i, [29, 29], [39, 39]], [/frecc|trenitalia fr/i, [13, 13], [13, 13]], [/regiojet/i, [1.3, 2.8], [1.3, 2.8]],
@@ -369,6 +402,8 @@ export function passFee(l) {
   if (f) return f[1] ? { second: f[1], first: f[2] } : null;
   return INCLUDED.test(name) || (l.crs && l.crsTo) || (l.uic && l.uicTo) ? { second: [0, 0], first: [0, 0] } : null;
 }
+// Compagnies britanniques de grande ligne qui prennent des réservations de place.
+export const reservable = (name, gb) => !!gb && /avanti|lner|north eastern|great western|\bgwr\b|crosscountry|cross country|east midlands|\bemr\b|transpennine/i.test(name);
 // Grandes lignes allemandes : la place est facultative. ČD la vend environ 3 € par train ; à la DB, un seul prix pour tout le trajet, changements compris.
 export const isGerman = (l) => /db fernverkehr|\bice\b/i.test(`${l.operator || ''} ${l.line || ''}`);
 export function seatsGermany(legs, cls = 'second') {

@@ -1,11 +1,11 @@
 // Passage chaque minute (cron) : décide quoi annoncer, et à qui.
 import { rates } from './costs.js';
 import { PEOPLE, schema, getKv, setKv, getJson, loadPeople, getTrip, kk } from './store.js';
-import { liveFor, formations } from './live.js';
+import { liveFor, formations, british, britishLeg } from './live.js';
 import { places, sameTrain, legsLive, trackOf, transfer, leaveBy } from './routes.js';
 import { weather, skyAt } from './weather.js';
 import { fastOf, eurostar } from './highspeed.js';
-import { spot, resState, legLate, gates, hm, rideText, city, zoneGap, carbon, chf, spotsAlong } from '../public/calc.js';
+import { spot, passPlan, resState, legLate, gates, hm, rideText, city, zoneGap, carbon, chf, spotsAlong } from '../public/calc.js';
 import { send } from './push.js';
 import { spend } from './budget.js';
 import { agent, setSite } from './config.js';
@@ -28,7 +28,12 @@ export async function getLive(env, item, maxAge = 90000, who = 'owner') {
   let data;
   try { data = await liveFor(item, await getKv(env, 'ukkey'), { get: (k) => getKv(env, k), set: (k, v) => setKv(env, k, v), take: (id) => spend(env, who, id) }); }
   catch (e) { if (e.message === 'budget' && old) return old.data; console.error('live', item.id, e.message); data = { error: true }; }
-  // Deuxième source : si la première ne sait rien, ou ne connaît pas encore le quai.
+  // Trains britanniques : l'écran officiel des gares prend le relais, ou donne le quai que Realtime Trains n'a pas encore.
+  if (item.live?.type === 'uk' && !data.early && !data.enroute && (data.error || data.unknown || data.nokey || !data.platform) && Math.abs(wait) < 115 * MIN) try {
+    const r = await british(britishLeg(item), await getKv(env, 'nrekey'), { take: (id) => spend(env, who, id) });
+    if (r) data = sure(data) ? { ...data, platform: data.platform || r.platform } : { platform: r.platform, depDelay: r.depDelay, cancelled: r.cancelled, ...(r.count ? { cars: r.count } : {}) };
+  } catch (e) { console.error('live', item.id, e.message); }
+  // Source suivante : si la première ne sait rien, ou ne connaît pas encore le quai.
   const lost = data.error || data.unknown || data.nokey || data.none;
   if (!data.early && (lost || (!data.enroute && !data.platform && wait < 45 * MIN)) && Date.now() < +new Date(item.stop)) {
     const rides = item.legs?.filter((l) => l.mode !== 'walk' && Math.abs(new Date(l.start) - Date.now()) < 180 * MIN).length || 1;
@@ -86,9 +91,11 @@ async function leaveBase(env, trip, item, tid, now, who) {
 // Composition du jour : gardée 15 min, ou 2 min si elle n'est pas encore publiée.
 export async function rameOf(env, item, who = 'owner') {
   const k = `live:rame:${item.key || item.id}`, old = await getJson(env, k);
-  if (old && Date.now() - old.at < (old.data.some((x) => x.cars) ? 30 : 10) * MIN) return old.data;
-  if (!(await spend(env, who, item.legs?.some((l) => l.ch) || item.live?.type === 'ch' ? 'ch' : 'eu'))) return old?.data || [];
-  const data = await formations(item);
+  if (old && Date.now() - old.at < (old.data.some((x) => x.cars || x.count) ? 30 : 10) * MIN) return old.data;
+  const gb = item.live?.type === 'uk', key = gb || item.legs?.some((l) => l.crs) ? await getKv(env, 'nrekey') : null;
+  if (gb && !key) return [];
+  if (!gb && !(await spend(env, who, item.legs?.some((l) => l.ch) || item.live?.type === 'ch' ? 'ch' : 'eu'))) return old?.data || [];
+  const data = await formations(item, key, { take: (id) => spend(env, who, id) });
   await setKv(env, k, JSON.stringify({ at: Date.now(), data }));
   return data;
 }
@@ -228,13 +235,13 @@ async function trace(env, trip, now, tid) {
 }
 
 // À 20 h la veille, heure de l'endroit : le premier départ du lendemain. Fonction pure.
-export function eve(items, now) {
+export function eve(items, now, pass) {
   const first = items.filter((i) => i.start && i.type !== 'hotel' && i.type !== 'note').sort((a, b) => new Date(a.start) - new Date(b.start)).find((i) => new Date(i.start) > now);
   if (!first) return null;
   const zone = first.start.slice(16), at = Date.parse(`${first.start.slice(0, 10)}T20:00${zone}`) - 864e5;
   // Seulement le premier départ de sa journée.
   if (items.some((i) => i !== first && i.type === 'train' && i.day === first.day && i.start && new Date(i.start) < new Date(first.start))) return null;
-  return now >= at && now < at + 8 * MIN ? { key: `${first.day}:veille`, title: `Demain ${clock(first.start)}`, body: first.title, pass: items.some((i) => i.day === first.day && (i.info || []).some((x) => /\bpass\b/i.test(x))) } : null;
+  return now >= at && now < at + 8 * MIN ? { key: `${first.day}:veille`, title: `Demain ${clock(first.start)}`, body: first.title, pass: pass?.days ? passPlan(items, pass, now).list.some((x) => x.day === first.day) : items.some((i) => i.day === first.day && (i.info || []).some((x) => /\bpass\b/i.test(x))) } : null;
 }
 
 // Repères choisis par chacun : annoncés 5 min avant de passer devant, à ceux qui les ont cochés. Fonction pure.
@@ -307,7 +314,7 @@ async function pass(env, t, trip, subs, now, who = 'owner') {
   };
   const bases = {};
   for (const i of list) if (gates(i) && +new Date(i.start) > now && i.start && new Date(i.start) - now < 24 * 60 * MIN) bases[i.id] = await leaveBase(env, trip, i, t, now, who);
-  const soon = eve(trip.items, now);
+  const soon = eve(trip.items, now, trip.pass);
   if (soon) {
     const first = trip.items.find((i) => i.title === soon.body && i.path), sky = first && ((await getJson(env, kk(t, 'meteo'))) || {})[spot(first.path.at(-1))]?.days?.[first.day];
     const euro = list.find((i) => bases[i.id]?.go && i.day === soon.key.slice(0, 10));
