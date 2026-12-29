@@ -1,4 +1,4 @@
-/* v5.6 */
+/* v5.7 */
 // CO2 d'un trajet : quelle énergie, sur combien de kilomètres, dans quel pays. Tout est en grammes par personne et par kilomètre.
 import { vector, kms } from './calc.js';
 

@@ -17,19 +17,21 @@ export const COORD = /^-?\d{1,2}(\.\d+)?,-?\d{1,3}(\.\d+)?$/;
 
 // Tous les pays d'Europe reliés au rail, îles comprises.
 const EUROPE = /^(GB|IE|FR|CH|LI|BE|NL|LU|DE|AT|IT|SM|VA|MC|AD|ES|PT|DK|SE|NO|FI|EE|LV|LT|PL|CZ|SK|HU|SI|HR|BA|RS|ME|MK|XK|AL|GR|BG|RO|MD|UA|TR|IS|MT|CY)$/;
-export async function places(q, near) {
-  const list = await ask('/v1/geocode', { text: q, language: 'fr', ...(near ? { place: near, placeBias: '3' } : {}) }, 86400);
-  const seen = new Set(), out = [];
-  for (const x of list) {
-    if (x.country && !EUROPE.test(x.country)) continue;
-    const area = (x.areas || []).find((a) => a.default)?.name || (x.areas || []).filter((a) => a.adminLevel >= 6).at(0)?.name || '';
-    const k = `${x.name}|${area}`;
+const RAILS = /RAIL|LONG_DISTANCE|SUBURBAN|SUBWAY|TRAM/;
+const TOWN = /^(place|city|town|village|hamlet|suburb|quarter|locality|isolated_dwelling|island)/, plain = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+// Le nom exact d'abord (localité, puis gare) : sinon un village passe après toutes les rues qui portent son nom.
+export function placeList(list, q) {
+  const seen = new Set(), out = [], tier = (x) => (plain(x.name) !== plain(q) ? 2 : x.type === 'STOP' ? ((x.modes || []).some((m) => RAILS.test(m)) ? 0 : 1) : TOWN.test(x.category || '') ? 0 : 2);
+  for (const x of list.map((x, n) => ({ x, n, t: tier(x) })).sort((a, b) => a.t - b.t || a.n - b.n).map((y) => y.x)) {
+    if ((x.country && !EUROPE.test(x.country)) || /^(power|parking)/.test(x.category || '')) continue;
+    const area = (x.areas || []).find((a) => a.default)?.name || (x.areas || []).filter((a) => a.adminLevel >= 6).at(0)?.name || '', k = `${x.name}|${area}`;
     if (seen.has(k)) continue;
     seen.add(k);
-    out.push({ name: x.name, area: area === x.name ? '' : area, stop: x.type === 'STOP', lat: x.lat, lon: x.lon });
+    out.push({ name: x.name, area: area === x.name ? '' : area, stop: x.type === 'STOP', ...(x.type === 'STOP' && x.id ? { id: x.id, ...((x.modes || []).some((m) => RAILS.test(m)) ? {} : { road: true }) } : {}), lat: x.lat, lon: x.lon });
   }
-  return out.slice(0, 7);
+  return out.slice(0, 8);
 }
+export const places = async (q, near) => placeList(await ask('/v1/geocode', { text: q, language: 'fr', numResults: '40', ...(near ? { place: near, placeBias: '3' } : {}) }, 86400), q);
 
 // Heure locale avec décalage, comme dans l'itinéraire : 2026-12-08T10:45+00:00
 const formats = new Map();
@@ -57,12 +59,19 @@ function leg(l, tz) {
     a: [l.from.lat, l.from.lon], b: [l.to.lat, l.to.lon], crs: /^gb-/.test(l.from.stopId || '') && /^[A-Z]{3}$/.test(l.from.stopCode || '') ? l.from.stopCode : null, ch: /^ch-/.test(l.from.stopId || ''), chTo: /^ch-/.test(l.to.stopId || ''), uic: uic(l.from.stopId), uicTo: uic(l.to.stopId), url: /^https?:/.test(l.agencyUrl || '') ? l.agencyUrl.slice(0, 120) : undefined, crsTo: /^gb-/.test(l.to.stopId || '') && /^[A-Z]{3}$/.test(l.to.stopCode || '') ? l.to.stopCode : null, dist: l.distance ? Math.round(l.distance) : null,
   };
 }
-// Gares où l'on peut demander à passer, avec leur identifiant : seulement celles qui voient des trains.
-export async function stations(q, near) {
-  const seen = new Set();
-  return (await ask('/v1/geocode', { text: q, language: 'fr', type: 'STOP', ...(near ? { place: near, placeBias: '3' } : {}) }, 86400))
-    .filter((x) => x.id && EUROPE.test(x.country || '') && (x.modes || []).some((m) => /RAIL|LONG_DISTANCE|SUBURBAN/.test(m)) && !seen.has(x.name.toLowerCase()) && seen.add(x.name.toLowerCase()))
-    .slice(0, 7).map((x) => ({ id: x.id, name: clean(x.name), area: (x.areas || []).find((a) => a.default)?.name || '', stop: true, lat: x.lat, lon: x.lon }));
+// Lieu où passer sans connaître son arrêt (village, hôtel, adresse) : d'abord à 2 km, puis à 6. Une gare passe avant tout, sinon l'arrêt le mieux desservi.
+export function bestStop(list, at) {
+  const all = list.filter((x) => x.stopId && x.modes?.length), rail = all.filter((x) => x.modes.some((m) => /RAIL|LONG_DISTANCE|SUBURBAN/.test(m))), score = (x) => (x.importance || 0) / (1 + vector(at, [x.lat, x.lon]).km);
+  return (rail.length ? rail : all).reduce((a, b) => (!a || score(b) > score(a) ? b : a), null);
+}
+export async function stopNear(at) {
+  const [lat, lon] = at.split(',').map(Number);
+  for (const km of [2, 6]) {
+    const a = km / 111, b = a / Math.cos((lat * Math.PI) / 180), s = bestStop(await ask('/v1/map/stops', { min: `${(lat - a).toFixed(4)},${(lon - b).toFixed(4)}`, max: `${(lat + a).toFixed(4)},${(lon + b).toFixed(4)}` }, 86400), [lat, lon]);
+    // Sans train à cet arrêt, on n'y passe qu'en car : ils sont alors toujours compris.
+    if (s) return { id: s.parentId || s.stopId, road: !s.modes.some((m) => RAILS.test(m)) };
+  }
+  return null;
 }
 export const STATION = /^[\w.-]{2,120}_[^\s,]{1,120}$/;
 // coach=false : sans les cars longue distance (le pass Interrail couvre les trains).

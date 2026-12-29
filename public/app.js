@@ -1,4 +1,4 @@
-/* v5.6 */
+/* v5.7 */
 import { unzip } from '/zip.js';
 import * as carte from '/map.js';
 import { plan, gareOf } from '/gare.js';
@@ -654,7 +654,7 @@ function unitRow(i) {
   const d = good(i), [, id, date] = String(d?.uid || '').match(/^gb-nr:(\w+):(\d{4}-\d\d-\d\d)$/) || [], out = { target: '_blank', rel: 'noopener noreferrer' };
   if (!id) return (i.legs || []).map((l) => [l, wagonPage(l)]).filter(([, url]) => url).map(([l, url]) => h('a', { href: url, ...out }, icon('coach'), h('span', {}, `Voitures · ${l.line}`, h('small', { class: 'sub' }, '1re, 2e, bar et places · vagonWEB')), icon('out')));
   const count = d.cars || realCars(i)?.length || rames[i.id]?.list.find((x) => x.count)?.count;
-  const sub = h('small', { class: 'sub' }, 'Dessin de la rame · Realtime Trains'), b = toBuy(legsOf(i))[0];
+  const sub = h('small', { class: 'sub' }, 'Type de train, classe, réservation, service à bord'), b = toBuy(legsOf(i))[0];
   // Aucun billet de 1re vendu sur ce trajet : le train n'en a pas.
   if (b) priceOf(b).then((x) => { const p = x?.price; if (p?.src === 'BR Fares' && p.second && !p.first) sub.textContent = `2e classe seulement · ${sub.textContent}`; }).catch(() => {});
   return h('a', { href: `https://www.realtimetrains.co.uk/service/gb-nr:${id}/${date}/detailed`, ...out }, icon('coach'), h('span', {}, count ? `${count} voiture${count > 1 ? 's' : ''}` : 'Voitures du train', sub), icon('out'));
@@ -1133,28 +1133,28 @@ function known() {
 // Choix d'un lieu : ma position, les lieux du voyage, ou n'importe quelle ville, gare ou adresse.
 function pick(which) {
   const box = h('div', { class: 'menu' }), input = h('input', { type: 'search', placeholder: 'Ville, gare, adresse', 'aria-label': 'Lieu', autocomplete: 'off', enterkeyhint: 'search' });
-  const choose = (p) => { search[which] = p; if (which === 'via' && !p) search.stay = 0; back(); search.list = null; render(); if (search.to) find(); };
-  const show = (list) => box.replaceChildren(...[which === 'from' && !input.value && act('me', 'Ma position', { onclick: () => choose(null) }), which === 'via' && search.via && !input.value && act('close', `Ne plus passer par ${search.via.name}`, { onclick: () => choose(null) }), ...list.map((p) => h('button', { onclick: () => (which === 'via' && !p.id ? (input.value = p.name, input.oninput(), input.focus()) : choose(p)) }, icon(p.mine || p.stop ? 'train' : 'plan'), h('span', {}, p.name, p.area && h('small', { class: 'sub' }, p.area))))].filter(Boolean));
+  const choose = (p) => { search[which] = p; if (which === 'via') { if (!p) search.stay = 0; else if (p.road) search.coach = true; } back(); search.list = null; render(); if (search.to) find(); };
+  const show = (list) => box.replaceChildren(...[which === 'from' && !input.value && act('me', 'Ma position', { onclick: () => choose(null) }), which === 'via' && search.via && !input.value && act('close', `Ne plus passer par ${search.via.name}`, { onclick: () => choose(null) }), ...list.map((p) => h('button', { onclick: () => choose(p) }, icon(p.road ? 'coach' : p.mine || p.stop ? 'train' : 'plan'), h('span', {}, p.name, p.area && h('small', { class: 'sub' }, p.area))))].filter(Boolean));
   let timer = 0, turn = 0;
   input.oninput = () => {
     clearTimeout(timer);
-    const q = input.value.trim().toLowerCase(), mine = known().filter((p) => (which !== 'via' || (p.stop && !q)) && p.name.toLowerCase().includes(q));
+    const q = input.value.trim().toLowerCase(), mine = known().filter((p) => p.name.toLowerCase().includes(q));
     show(q ? mine.slice(0, 3) : mine);
     if (q.length < 2) return void turn++;
     const busy = h('p', { class: 'said', role: 'status' }, 'Recherche…'), n = ++turn; box.append(busy);
     timer = setTimeout(async () => {
-      try { const list = await api(`places?${new URLSearchParams({ q, ...(which === 'via' ? { stop: '1' } : {}), ...(pos ? { near: pos.map((x) => x.toFixed(2)).join() } : {}) })}`); if (n !== turn) return; const all = [...mine.slice(0, 3), ...list.filter((p) => !mine.slice(0, 3).some((m) => m.name === p.name))]; show(all); if (!all.length) box.append(h('p', { class: 'said' }, 'Aucun lieu trouvé.')); }
+      try { const list = await api(`places?${new URLSearchParams({ q, ...(pos ? { near: pos.map((x) => x.toFixed(2)).join() } : {}) })}`); if (n !== turn) return; const all = [...mine.slice(0, 3), ...list.filter((p) => !mine.slice(0, 3).some((m) => m.name === p.name))]; show(all); if (!all.length) box.append(h('p', { class: 'said' }, 'Aucun lieu trouvé.')); }
       catch (e) { if (n === turn) { busy.remove(); box.append(h('p', { class: 'said warn' }, navigator.onLine ? e.message : 'Il faut du réseau pour chercher un nouveau lieu.')); } }
     }, 350);
   };
-  show(known().filter((p) => which !== 'via' || p.stop));
+  show(known());
   sheet({ from: 'Départ', via: 'Passer par', to: 'Arrivée' }[which], input, box);
   $('#sheet').classList.add('full'); input.focus();
 }
 search.turn = 0;
 const ask = (from, time, arrive) => {
   const at = (p) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
-  return api(`routes?${new URLSearchParams({ from: at(from), to: at(search.to), time: new Date(time).toISOString(), coach: search.coach ? '1' : '0', ...(search.via ? { via: search.via.id, stay: String(search.stay) } : {}), ...(arrive ? { arrive: '1' } : {}) })}`);
+  return api(`routes?${new URLSearchParams({ from: at(from), to: at(search.to), time: new Date(time).toISOString(), coach: search.coach ? '1' : '0', ...(search.via ? { via: search.via.id || at(search.via), stay: String(search.stay) } : {}), ...(arrive ? { arrive: '1' } : {}) })}`);
 };
 // D'une gare à une gare, on annonce l'heure des trains, sans la marche jusqu'au quai. Si le train part d'une autre gare, la marche compte.
 function timesOf(r) {
@@ -1191,6 +1191,8 @@ async function find() {
     const list = await ask(from, search.when ? new Date(search.when) : new Date());
     if (turn !== search.turn) return;
     search.list = list;
+    // Un lieu sans train : les cars sont venus d'office, le bouton le dit.
+    if (search.via && list.some((r) => r.legs.some((l) => l.mode === 'coach'))) search.coach = true;
     search.saved = null;
     store('tp-trajet', JSON.stringify({ from: search.from, to: search.to, list: search.list, at: Date.now() }));
   } catch (e) {
@@ -1217,10 +1219,10 @@ function wagonBlock(l, rides) {
   const url = id ? `https://www.realtimetrains.co.uk/service/gb-nr:${id}/${date}/detailed` : wagonPage(l), open = l.crs || ((l.ch || /sncb|nmbs|^vr\b/i.test(l.operator || '')) && wait < 24 * 3600e3);
   let got = l.cars ? { count: l.cars } : null, second = false, ended = !open || !!(l.cars && wait > 115 * MIN);
   const draw = () => {
-    const text = got?.count ? `${carsText(got.count)}${got.day ? ` ${got.day === today() ? 'aujourd’hui' : got.day === plus(today(), -1) ? 'hier' : `le ${dayShort(got.day)}`} à la même heure` : ''}` : ended ? (url ? 'Voir les voitures' : open ? 'Voitures pas encore publiées' : '') : 'Voitures : recherche…';
+    const text = got?.count ? `${carsText(got.count)}${got.day ? ` ${got.day === today() ? 'aujourd’hui' : got.day === plus(today(), -1) ? 'hier' : `le ${dayShort(got.day)}`} à la même heure` : ''}` : ended ? (url ? 'Fiche du train' : open ? 'Voitures pas encore publiées' : '') : 'Voitures : recherche…';
     const drawn_ = got?.cars && (rames.vu = { list: [{ leg: 0, cars: got.cars, loose: got.loose }] }, rame({ id: 'vu', title: `${l.operator} · ${l.from} → ${l.to}` }));
     const full = [text, second && got?.count && !got.cars && '2e classe seulement'].filter(Boolean).join(' · ');
-    box.replaceChildren(...[full && (url ? h('a', { href: url, ...out }, icon('coach'), h('span', {}, full), icon('out')) : h('p', {}, icon('coach'), h('span', {}, full))), drawn_].filter(Boolean));
+    box.replaceChildren(...[full && (url ? h('a', { href: url, ...out }, icon('coach'), h('span', {}, full, h('small', { class: 'sub' }, id ? 'Type de train, classe, réservation, service à bord' : '1re, 2e, bar et places · vagonWEB')), icon('out')) : h('p', {}, icon('coach'), h('span', {}, full))), drawn_].filter(Boolean));
   };
   draw();
   if (!ended) api(`wagons?${new URLSearchParams({ line: l.line || '', operator: l.operator || '', headsign: l.headsign || '', from: l.from, to: l.to, start: l.start, crs: l.crs || '', crsTo: l.crsTo || '', ch: l.ch ? '1' : '' })}`).then((d) => { got = d || got; }).catch(() => {}).finally(() => { ended = true; draw(); });

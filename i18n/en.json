@@ -949,11 +949,12 @@
  "Juste passer": "Just pass through",
  "{0} sur place": "{0} there",
  "Aucun trajet par {0}.": "No journey via {0}.",
- "Voir les voitures": "See the cars",
  "Voitures pas encore publiées": "Cars not published yet",
  "Voitures : recherche…": "Cars: searching…",
  "aujourd’hui": "today",
  "hier": "yesterday",
  "le {0}": "on {0}",
- " {0} à la même heure": " {0} at the same time"
+ " {0} à la même heure": " {0} at the same time",
+ "Fiche du train": "Train details",
+ "Type de train, classe, réservation, service à bord": "Type of train, class, reservations, catering"
 }

@@ -13,7 +13,7 @@ import { wind, around } from './clock.js';
 import { gates } from '../public/calc.js';
 import { metro, inLondon } from './metro.js';
 import { fare } from './fares.js';
-import { places, stations, STATION, routes, walk, shape, nearby, leaveBy, trainInfo, COORD } from './routes.js';
+import { places, stopNear, STATION, routes, walk, shape, nearby, leaveBy, trainInfo, COORD } from './routes.js';
 import { listCosts, saveCost, rates, lastRates } from './costs.js';
 import { skyAt } from './weather.js';
 import { setSite } from './config.js';
@@ -231,7 +231,7 @@ export async function handle(request, env, ctx) {
     if (q.length < 2) return json([]);
     if (!(await hit(env, `app:lieux:${who}`, 300, 3600))) return fail('Trop de recherches, réessaie plus tard', 429);
     if (!(await spend(env, who, 'eu'))) return fail(FULL, 429);
-    try { return json(await (url.searchParams.get('stop') === '1' ? stations : places)(q, COORD.test(near || '') ? near : null)); } catch (e) { console.error('lieux', e.message); return fail('Recherche indisponible', 502); }
+    try { return json(await places(q, COORD.test(near || '') ? near : null)); } catch (e) { console.error('lieux', e.message); return fail('Recherche indisponible', 502); }
   }
   if (path === '/api/quota' && method === 'GET') return json(await usage(env, who));
   if (path === '/api/fare' && method === 'GET') {
@@ -257,12 +257,16 @@ export async function handle(request, env, ctx) {
   }
   if (path === '/api/routes' && method === 'GET') {
     const g = (k) => url.searchParams.get(k) || '', time = new Date(g('time') || Date.now());
-    if (!COORD.test(g('from')) || !COORD.test(g('to')) || Number.isNaN(+time) || (g('via') && !STATION.test(g('via')))) return fail('Trajet invalide');
+    if (!COORD.test(g('from')) || !COORD.test(g('to')) || Number.isNaN(+time) || (g('via') && !STATION.test(g('via')) && !COORD.test(g('via')))) return fail('Trajet invalide');
     const stay = Math.min(720, Math.max(0, Math.round(Number(g('stay')) || 0)));
     if (!(await hit(env, `app:trajets:${who}`, 90, 3600))) return fail('Trop de recherches, réessaie plus tard', 429);
     if (!(await spend(env, who, 'eu'))) return fail(FULL, 429);
     let list;
-    try { list = await routes(g('from'), g('to'), time.toISOString(), g('arrive') === '1', g('coach') === '1', g('via'), stay); } catch (e) { console.error('trajets', e.message); return fail('Calculateur indisponible', 502); }
+    try {
+      let via = g('via'), coach = g('coach') === '1';
+      if (COORD.test(via)) { const near = await stopNear(via); if (!near) return json([]); via = near.id; coach ||= near.road; }
+      list = await routes(g('from'), g('to'), time.toISOString(), g('arrive') === '1', coach, via, stay);
+    } catch (e) { console.error('trajets', e.message); return fail('Calculateur indisponible', 502); }
     // Contrôle auprès de la source officielle du pays (Realtime Trains, horaire suisse) : le train circule-t-il vraiment ce jour-là ?
     // Au plus trois gares par recherche ; un train absent est signalé, jamais présenté comme sûr.
     const key = await getKv(env, 'ukkey'), store = { get: (x) => getKv(env, x), set: (x, v) => setKv(env, x, v), take: (id) => spend(env, who, id) };
@@ -322,7 +326,7 @@ export async function handle(request, env, ctx) {
   if (path === '/api/shape' && method === 'GET') {
     // legs=mode,lat,lon,lat,lon,départ;…
     const legs = (url.searchParams.get('legs') || '').split(';').map((x) => { const [mode, a, b, c, d, start] = x.split(','); return { mode, a: [+a, +b], b: [+c, +d], start }; });
-    if (!legs.length || legs.length > 12 || legs.some((l) => !/^(walk|train|metro|tram|bus|coach|other)$/.test(l.mode) || !COORD.test(l.a.join()) || !COORD.test(l.b.join()) || Number.isNaN(Date.parse(l.start)))) return fail('Trajet invalide');
+    if (!legs.length || legs.length > 24 || legs.some((l) => !/^(walk|train|metro|tram|bus|coach|other)$/.test(l.mode) || !COORD.test(l.a.join()) || !COORD.test(l.b.join()) || Number.isNaN(Date.parse(l.start)))) return fail('Trajet invalide');
     if (!(await hit(env, `app:chemins:${who}`, 90, 3600))) return fail('Trop de recherches, réessaie plus tard', 429);
     if (!(await spend(env, who, 'eu', 2))) return fail(FULL, 429);
     try { return json(await shape(legs)); } catch (e) { console.error('tracé', e.message); return fail('Tracé indisponible', 502); }

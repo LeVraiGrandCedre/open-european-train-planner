@@ -1,4 +1,4 @@
-/* v5.6 */
+/* v5.7 */
 // Lecture minimale d'un zip (stocké ou deflate).
 export async function unzip(blob) {
   const buf = await blob.arrayBuffer();

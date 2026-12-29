@@ -8,7 +8,7 @@ import * as calc from '../public/calc.js';
 import * as carbone from '../public/carbone.js';
 import { onPlan } from '../public/gare.js';
 import { unzip } from '../public/zip.js';
-import { local, thin, latest, trainCard, STATION } from '../src/routes.js';
+import { local, thin, latest, trainCard, STATION, bestStop, placeList } from '../src/routes.js';
 import { fields, matchTrip } from '../src/live.js';
 import { leaveNotes, resNotes, plan, eve, clock, legsToTrace } from '../src/notify.js';
 import { daily, zoneOf } from '../src/weather.js';
@@ -542,4 +542,13 @@ test('CO2 : énergie, pays, double emploi', () => {
 test('via : les identifiants de gare de toute l’Europe passent, rien d’autre', () => {
   for (const id of ['gb-national-rail_910GYORK', 'be-sncb_S8814001', 'at-Railway-Current-Reference-Data-2026_Pat:49:1349', 'ch-opentransportdataswiss27_Parentch:1:sloid:5300', 'fr-horaires-sncf_FR::LMU:8d3fa4b0-cb0a-11e8-8bfa-f784c1c7c611:']) assert.ok(STATION.test(id), id);
   for (const id of ['York', '53.9,-1.1', 'a b_c', 'x_a,y_b', '', `gb_${'x'.repeat(200)}`, '&via=1_2']) assert.ok(!STATION.test(id), id);
+});
+test('via un lieu sans gare : la gare d’abord, sinon l’arrêt le mieux desservi', () => {
+  const at = [56.68, -5.1], bus = { stopId: 'g_1', modes: ['BUS'], lat: 56.681, lon: -5.1, importance: 0.000005 }, coach = { stopId: 'g_2', modes: ['COACH'], lat: 56.682, lon: -5.106, importance: 0.0014 }, rail = { stopId: 'g_3', modes: ['REGIONAL_RAIL'], lat: 56.69, lon: -5.12, importance: 0.0003 };
+  assert.equal(bestStop([bus, coach], at).stopId, 'g_2'); assert.equal(bestStop([coach, rail, bus], at).stopId, 'g_3'); assert.equal(bestStop([], at), null); assert.equal(bestStop([{ stopId: 'g_4', lat: 1, lon: 1 }], at), null);
+});
+test('recherche de lieu : le village avant les rues qui portent son nom', () => {
+  const x = (name, o) => ({ name, country: 'GB', type: 'PLACE', lat: 1, lon: 1, areas: [{ name: o.area || 'Z', default: true }], ...o });
+  const got = placeList([x('Glencoe Road', { type: 'STOP', id: 'a_1', modes: ['BUS'], area: 'A' }), x('Glencoe', { country: 'US', category: 'town' }), x('GLENCOE', { category: 'power_pole' }), x('Glencoe', { category: 'village', area: 'Highland' }), x('Glencoe', { category: 'pub_16', area: 'B' })], 'glencoe ');
+  assert.deepEqual(got.map((p) => p.area), ['Highland', 'A', 'B']); assert.equal(got[1].road, true); assert.equal(got[0].id, undefined);
 });
