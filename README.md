@@ -53,6 +53,7 @@ The screenshots show a made-up trip.
 | Great Britain | Realtime Trains, Transitous | yes, with your own free key | no |
 | Eurostar | Transitous | Eurostar feed | usual order |
 | Finland, Norway, Belgium | Transitous | national sources, no key: Digitraffic, Entur, iRail | Belgium, Finland |
+| Sweden | Transitous | Trafikverket, with your own free key | order of the coaches |
 | Germany and others | Transitous | depends on the country | trains shared with Switzerland |
 
 Today’s train formation with 1st and 2nd class: Switzerland and its cross-border trains, Belgium (iRail). Finland (Digitraffic) gives the cars without the classes. Great Britain gives the number of cars, and the classes when the operator publishes them (free National Rail key). Other long-distance trains link to their page on vagonWEB.

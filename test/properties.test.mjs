@@ -558,3 +558,15 @@ test('bilan : le prévu ne compte jamais comme fait', () => {
   assert.deepEqual(at(-1), [0, 0, 0, '']); assert.deepEqual(at(15), [100, 4, 1, 'CH,FR']); assert.deepEqual(at(30), [200, 9, 2, 'CH,FR,GB']); assert.deepEqual(at(60), [600, 20, 3, 'CH,FR,GB']);
   let last = -1; for (let t = -5; t < 70; t++) { const { km } = carbone.soFar(rows, t); assert.ok(km >= last && km <= 600); last = km; }
 });
+test('Suède : quai, retard et suppression du bon train, rien si les heures ne collent pas', async () => {
+  const { readSwedish } = await import('../src/pays.js');
+  const r = (ActivityType, t, o = {}) => ({ ActivityType, AdvertisedTimeAtLocation: `2027-02-03T${t}:00.000+01:00`, ...o }), d = (...l) => ({ RESPONSE: { RESULT: [{ TrainAnnouncement: l }] } }), l = { start: '2027-02-03T09:17+01:00', stop: '2027-02-03T12:30+01:00' };
+  assert.deepEqual(readSwedish(d(r('Avgang', '09:17', { TrackAtLocation: '12b', EstimatedTimeAtLocation: '2027-02-03T09:24:00.000+01:00' }), r('Ankomst', '10:05'), r('Ankomst', '12:30', { TrackAtLocation: '3' })), l), { dep: 7, arr: null, platform: '12b', arrPlatform: '3', cancelled: false });
+  assert.equal(readSwedish(d(r('Avgang', '09:17', { Canceled: true, TrackAtLocation: 'x' })), l).cancelled, true); assert.equal(readSwedish(d(r('Avgang', '09:17', { TrackAtLocation: 'x' })), l).platform, null);
+  assert.equal(readSwedish(d(r('Avgang', '09:40')), l), null); assert.equal(readSwedish({}, l), null);
+});
+test('Suède : ordre des voitures lu tel qu’annoncé, jamais deviné', async () => {
+  const { swedishOrder } = await import('../src/pays.js'), l = { start: '2027-02-03T09:17+01:00' }, d = (...t) => ({ RESPONSE: { RESULT: [{ TrainAnnouncement: [{ ActivityType: 'Avgang', AdvertisedTimeAtLocation: '2027-02-03T09:17:00.000+01:00', TrainComposition: t.map((Description) => ({ Description })) }] }] } });
+  assert.deepEqual(swedishOrder(d('Vagnsordning Lok-6-5-4'), l).map((c) => c.n || c.t), ['locomotive', '6', '5', '4']); assert.deepEqual(swedishOrder(d('Långt tåg.', 'Vagnsordning 3-2-1'), l).map((c) => c.n), ['3', '2', '1']);
+  assert.deepEqual(swedishOrder(d('Långt tåg.'), l), []); assert.deepEqual(swedishOrder({}, l), []);
+});

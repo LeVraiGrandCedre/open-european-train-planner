@@ -1,6 +1,6 @@
 {
   "name": "open-european-train-planner",
-  "version": "5.8.0",
+  "version": "5.9.0",
   "description": "Self-hosted, offline-first companion for European train trips: tickets, live delays, platforms, seats and shared expenses on one page.",
   "type": "module",
   "private": true,

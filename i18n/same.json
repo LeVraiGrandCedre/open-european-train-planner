@@ -185,5 +185,12 @@
  "Chrome",
  "Safari",
  "Via",
- ".ask-go + .panel"
+ ".ask-go + .panel",
+ "Trafikverket",
+ "Canceled",
+ "<REQUEST><LOGIN authenticationkey=\"{0}\"/><QUERY objecttype=\"TrainAnnouncement\" schemaversion=\"1.9\" orderby=\"AdvertisedTimeAtLocation\" limit=\"{1}\"><FILTER><AND><EQ name=\"Advertised\" value=\"true\"/>{2}</AND></FILTER>{3}</QUERY></REQUEST>",
+ "Avgang",
+ "Ankomst",
+ "<EQ name=\"AdvertisedTrainIdent\" value=\"{0}\"/><GT name=\"AdvertisedTimeAtLocation\" value=\"{1}\"/><LT name=\"AdvertisedTimeAtLocation\" value=\"{2}\"/>",
+ "<EQ name=\"LocationSignature\" value=\"Cst\"/><EQ name=\"ActivityType\" value=\"Avgang\"/><GT name=\"AdvertisedTimeAtLocation\" value=\"{0}\"/>"
 ]

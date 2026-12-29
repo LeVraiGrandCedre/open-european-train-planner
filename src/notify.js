@@ -1,6 +1,6 @@
 // Passage chaque minute (cron) : décide quoi annoncer, et à qui.
 import { rates } from './costs.js';
-import { PEOPLE, schema, getKv, setKv, getJson, loadPeople, getTrip, kk } from './store.js';
+import { swedishReady, PEOPLE, schema, getKv, setKv, getJson, loadPeople, getTrip, kk } from './store.js';
 import { liveFor, formations, british, britishLeg } from './live.js';
 import { places, sameTrain, legsLive, trackOf, transfer, leaveBy } from './routes.js';
 import { weather, skyAt } from './weather.js';
@@ -22,6 +22,7 @@ export const clock = (iso, add = 0) => {
 // Une requête vers l'extérieur au plus par étape et par période, quel que soit le nombre de téléphones.
 // « who » : à qui l'appel est compté. Budget épuisé : la dernière réponse connue reste affichée.
 export async function getLive(env, item, maxAge = 90000, who = 'owner') {
+  await swedishReady(env);
   const old = await getJson(env, `live:${item.key || item.id}`);
   // Même règle pour les téléphones : loin du départ ou une fois à bord, la dernière réponse sert plus longtemps.
   const wait = new Date(item.start) - Date.now(), keep = wait > 180 * MIN ? 30 : wait > 60 * MIN ? 10 : wait < -20 * MIN ? 5 : wait > 20 * MIN ? 3 : 1.5;
@@ -96,6 +97,7 @@ export async function rameOf(env, item, who = 'owner') {
   const gb = item.live?.type === 'uk', key = gb || item.legs?.some((l) => l.crs) ? await getKv(env, 'nrekey') : null;
   if (gb && !key) return [];
   if (!gb && !(await spend(env, who, item.legs?.some((l) => l.ch) || item.live?.type === 'ch' ? 'ch' : 'eu'))) return old?.data || [];
+  await swedishReady(env);
   const data = await formations(item, key, { take: (id) => spend(env, who, id) });
   await setKv(env, k, JSON.stringify({ at: Date.now(), data }));
   return data;

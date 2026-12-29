@@ -5,9 +5,9 @@
 
 import { cookie, setCookie, ipKey, hit, sha256, safeEqual } from './auth.js';
 import { baseHeaders, page, esc } from './pages.js';
-import { PEOPLE, VIEWERS, schema, loadPeople, addMember, removeMember, mailTaken, getKv, setKv, getJson, hashCode, findPerson, newAccess, openSession, readWho, closeSession, putFile, getFile, wipe, TRIP, kk, known, nameOf, getTrip, roleOf, listTrips, ownerOf, membersOf, saveMembers, LEVELS, sessionsOf, dropSessions, tokenId } from './store.js';
+import { PEOPLE, VIEWERS, schema, loadPeople, addMember, removeMember, mailTaken, getKv, setKv, getJson, hashCode, findPerson, newAccess, openSession, readWho, closeSession, putFile, getFile, wipe, TRIP, kk, known, nameOf, getTrip, roleOf, listTrips, ownerOf, membersOf, saveMembers, LEVELS, sessionsOf, dropSessions, tokenId, swedishReady, forgetSwedish } from './store.js';
 import { formations, rttOk, nreOk, boardFor, stopsFor, officialAt } from './live.js';
-import { direct, hasDirect } from './pays.js';
+import { direct, hasDirect, swedishOk } from './pays.js';
 import { getLive, rameOf } from './notify.js';
 import { wind, around } from './clock.js';
 import { gates } from '../public/calc.js';
@@ -146,7 +146,7 @@ export async function handle(request, env, ctx) {
   }
 
   // ---- droits. Outils : toute personne connectée. Lecture : rôle sur ce voyage. Le reste : propriétaire.
-  const TOOLS = /^(places|routes|wagons|way|shape|near|metro|trains|train|sky|quota|fare)$/, READ = /^(me|(live|board|stops|rame)\/[\w-]{1,60})$/, SELF = /^(push|sessions|sessions\/[a-f0-9]{16}|trips|trips\/[a-z0-9]+(\/leave)?|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|nre|wipe)$/;
+  const TOOLS = /^(places|routes|wagons|way|shape|near|metro|trains|train|sky|quota|fare)$/, READ = /^(me|(live|board|stops|rame)\/[\w-]{1,60})$/, SELF = /^(push|sessions|sessions\/[a-f0-9]{16}|trips|trips\/[a-z0-9]+(\/leave)?|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|nre|se|wipe)$/;
   const t = url.searchParams.get('t') || 'main';
   if (!TRIP.test(t)) return fail('Introuvable', 404);
   const role = await roleOf(env, t, who, full);
@@ -289,6 +289,7 @@ export async function handle(request, env, ctx) {
       } catch (e) { console.error('contrôle', k, e.message); }
     }));
     // Finlande, Norvège, Belgique : quai et retard à la source nationale, pour les six premiers trains des trois prochaines heures.
+    await swedishReady(env);
     const soon = [...new Map(list.flatMap((i) => i.legs).filter((l) => hasDirect(l) && new Date(l.start) - Date.now() < 3 * 3600e3).map((l) => [`${l.operator}${l.line}${l.start}${l.to}`, l])).values()].slice(0, 6);
     if (soon.length && (await spend(env, who, 'eu', soon.length))) await Promise.all(soon.map(async (l) => { const d = await direct(l); if (d) for (const x of list.flatMap((i) => i.legs)) if (x.start === l.start && x.line === l.line && x.operator === l.operator && x.to === l.to) Object.assign(x, { platform: d.platform || x.platform, arrPlatform: d.arrPlatform || x.arrPlatform, depDelay: d.dep ?? x.depDelay, arrDelay: d.arr ?? x.arrDelay, cancelled: d.cancelled, checked: true }); }));
     return json(list);
@@ -296,7 +297,7 @@ export async function handle(request, env, ctx) {
 
   // Voitures d'un train cherché, à l'ouverture de sa fiche : la rame du jour si elle est publiée, sinon celle du même train la dernière fois qu'il a roulé.
   if (path === '/api/wagons' && method === 'GET') {
-    const g = (k) => (url.searchParams.get(k) || '').slice(0, 80), l = { mode: 'train', line: g('line'), operator: g('operator'), headsign: g('headsign'), from: g('from'), to: g('to'), start: g('start').slice(0, 25), crs: /^[A-Z]{3}$/.test(g('crs')) ? g('crs') : null, crsTo: /^[A-Z]{3}$/.test(g('crsTo')) ? g('crsTo') : null, ch: g('ch') === '1' };
+    const g = (k) => (url.searchParams.get(k) || '').slice(0, 80), l = { mode: 'train', line: g('line'), operator: g('operator'), headsign: g('headsign'), from: g('from'), to: g('to'), start: g('start').slice(0, 25), crs: /^[A-Z]{3}$/.test(g('crs')) ? g('crs') : null, crsTo: /^[A-Z]{3}$/.test(g('crsTo')) ? g('crsTo') : null, ch: g('ch') === '1', ...(g('se') === '1' ? { se: true } : {}) };
     const wait = Date.parse(l.start) - Date.now();
     if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d[+-]\d\d:\d\d$/.test(l.start) || !(Math.abs(wait) < 60 * 864e5) || !l.from || !l.to) return fail('Trajet invalide');
     if (!(await hit(env, `app:rames:${who}`, 60, 3600))) return fail('Trop de recherches, réessaie plus tard', 429);
@@ -305,9 +306,10 @@ export async function handle(request, env, ctx) {
     const store = { get: (x) => getKv(env, x), set: (x, v) => setKv(env, x, v), take: (x) => spend(env, who, x) };
     let data = null;
     try {
+      await swedishReady(env);
       // National Rail se compte tout seul ; les autres sources, ici.
       const gb = !!l.crs, nre = gb && l.crsTo ? await getKv(env, 'nrekey') : null;
-      if (wait < 24 * 3600e3 && wait > -3600e3 && (gb ? nre : await spend(env, who, l.ch ? 'ch' : 'eu'))) { const x = (await formations({ legs: [l] }, nre, store)).find((y) => y.cars || y.count); if (x) data = { cars: x.cars || null, count: x.count || x.cars.length, loose: !!x.loose }; }
+      if (wait < 24 * 3600e3 && wait > -3600e3 && (gb ? nre : await spend(env, who, l.ch ? 'ch' : 'eu'))) { const x = (await formations({ legs: [l] }, nre, store)).find((y) => y.cars || y.count); if (x) data = { cars: x.cars || null, count: x.count || x.cars.filter((c) => c.t !== 'locomotive').length, loose: !!x.loose }; }
       const key = !data && gb && (await getKv(env, 'ukkey'));
       if (key) {
         const at = (n) => new Date(Date.parse(`${l.start.slice(0, 16)}Z`) - n * 864e5).toISOString().slice(0, 16) + l.start.slice(16), back = Math.max(0, Math.ceil(wait / 864e5));
@@ -445,6 +447,20 @@ export async function handle(request, env, ctx) {
     } else if (!(await hit(env, 'app:nre', 20, 3600))) return fail('Réessaie plus tard', 429);
     const key = await getKv(env, 'nrekey');
     return json(key ? { set: true, ok: await nreOk(key) } : { set: false });
+  }
+  if (path === '/api/se') {
+    if (method === 'POST') {
+      const key = String((await request.json().catch(() => ({}))).token || '').trim();
+      if (!/^[\w-]{16,200}$/.test(key)) return fail('Clé invalide');
+      await setKv(env, 'sekey', key); forgetSwedish();
+      await env.DB.prepare("DELETE FROM tp_kv WHERE k LIKE 'live:%'").run();
+    } else if (!(await hit(env, 'app:se', 20, 3600))) return fail('Réessaie plus tard', 429);
+    const key = await getKv(env, 'sekey');
+    if (!key) return json({ set: false });
+    const test = await swedishOk(key);
+    // Dernier essai gardé deux jours : départs publics de Stockholm, pour vérifier la lecture.
+    await setKv(env, 'live:se:essai', JSON.stringify({ at: Date.now(), why: test.why, data: test.rows }));
+    return json({ set: true, ok: test.ok });
   }
   if (path === '/api/access' && method === 'POST') {
     const b = await request.json().catch(() => ({}));

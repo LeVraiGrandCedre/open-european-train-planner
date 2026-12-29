@@ -1,4 +1,5 @@
 // Données : tables tp_* (D1) et fichiers chiffrés (R2).
+import { setSwedish } from './pays.js';
 import { sha256, safeEqual, randomToken, randomHex, b64url } from './auth.js';
 
 // Les personnes sont créées dans l'interface. « owner » installe et garde la priorité ; « partner » partage le voyage
@@ -58,6 +59,10 @@ export async function schema(env) {
 
 export const getKv = async (env, k) => (await env.DB.prepare('SELECT v FROM tp_kv WHERE k = ?').bind(k).first())?.v ?? null;
 export const setKv = (env, k, v) => env.DB.prepare('INSERT OR REPLACE INTO tp_kv (k, v) VALUES (?, ?)').bind(k, v).run();
+// Clé suédoise prête pour cette minute, sans relire la base à chaque train.
+let seAt = 0;
+export const swedishReady = async (env, now = Date.now()) => { if (now - seAt < 60e3) return; seAt = now; setSwedish(await getKv(env, 'sekey')); };
+export const forgetSwedish = () => { seAt = 0; };
 export const getJson = async (env, k) => JSON.parse((await getKv(env, k)) || 'null');
 
 // ---- voyages. « main » est le voyage commun ; les autres ont un propriétaire, et des lecteurs qu'il choisit.

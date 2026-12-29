@@ -963,5 +963,9 @@
  "sur {0}{1}": "of {0}{1}",
  "prévus": "planned",
  "sur {0} prévus": "of {0} planned",
- "Trajets de plus de {0} km, tout le voyage": "Journeys over {0} km, whole trip"
+ "Trajets de plus de {0} km, tout le voyage": "Journeys over {0} km, whole trip",
+ "Crée un compte gratuit sur le portail de Trafikverket.": "Create a free account on the Trafikverket portal.",
+ "Crée une clé pour l’API ouverte.": "Create a key for the open API.",
+ "Colle-la ici.": "Paste it here.",
+ "Portail de Trafikverket": "Trafikverket portal"
 }

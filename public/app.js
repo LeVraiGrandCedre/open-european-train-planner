@@ -1,4 +1,4 @@
-/* v5.8 */
+/* v5.9 */
 import { unzip } from '/zip.js';
 import * as carte from '/map.js';
 import { plan, gareOf } from '/gare.js';
@@ -436,7 +436,7 @@ const rames = {};
 const realCars = (i, n = 0) => rames[i.id]?.list.find((x) => x.leg === n)?.cars;
 async function loadRame(i) {
   const soon = new Date(i.start) - Date.now();
-  if (!navigator.onLine || soon > 10 * 3600e3 || endOf(i) < Date.now() || !(i.live?.type === 'ch' || i.live?.type === 'uk' || i.legs?.some((l) => l.ch || l.crs || /sncb|nmbs|^vr\b/i.test(l.operator || ''))) || rames[i.id]?.at > Date.now() - (realCars(i) ? 15 : 2) * MIN) return false;
+  if (!navigator.onLine || soon > 10 * 3600e3 || endOf(i) < Date.now() || !(i.live?.type === 'ch' || i.live?.type === 'uk' || i.legs?.some((l) => l.ch || l.se || l.crs || /sncb|nmbs|^vr\b/i.test(l.operator || ''))) || rames[i.id]?.at > Date.now() - (realCars(i) ? 15 : 2) * MIN) return false;
   try { rames[i.id] = { at: Date.now(), list: await api(`rame/${i.id}`) }; return rames[i.id].list.some((x) => x.cars || x.count); } catch { return false; }
 }
 const sectorOf = (i) => realCars(i)?.find((c) => c.n && c.n === String(seatOf(i)?.coach))?.s;
@@ -1218,7 +1218,7 @@ const shapeQuery = (legs) => `shape?${new URLSearchParams({ legs: legs.map((l) =
 const carsText = (n) => `${n} voiture${n > 1 ? 's' : ''}`;
 function wagonBlock(l, rides) {
   const box = h('div', { class: 'wag' }), out = { target: '_blank', rel: 'noopener noreferrer' }, [, id, date] = String(l.uid || '').match(/^gb-nr:(\w+):(\d{4}-\d\d-\d\d)$/) || [], wait = new Date(l.start) - Date.now();
-  const url = id ? `https://www.realtimetrains.co.uk/service/gb-nr:${id}/${date}/detailed` : wagonPage(l), open = l.crs || ((l.ch || /sncb|nmbs|^vr\b/i.test(l.operator || '')) && wait < 24 * 3600e3);
+  const url = id ? `https://www.realtimetrains.co.uk/service/gb-nr:${id}/${date}/detailed` : wagonPage(l), open = l.crs || ((l.ch || l.se || /sncb|nmbs|^vr\b/i.test(l.operator || '')) && wait < 24 * 3600e3);
   let got = l.cars ? { count: l.cars } : null, second = false, ended = !open || !!(l.cars && wait > 115 * MIN);
   const draw = () => {
     const text = got?.count ? `${carsText(got.count)}${got.day ? ` ${got.day === today() ? 'aujourd’hui' : got.day === plus(today(), -1) ? 'hier' : `le ${dayShort(got.day)}`} à la même heure` : ''}` : ended ? (url ? 'Fiche du train' : open ? 'Voitures pas encore publiées' : '') : 'Voitures : recherche…';
@@ -1227,7 +1227,7 @@ function wagonBlock(l, rides) {
     box.replaceChildren(...[full && (url ? h('a', { href: url, ...out }, icon('coach'), h('span', {}, full, h('small', { class: 'sub' }, id ? 'Type de train, classe, réservation, service à bord' : '1re, 2e, bar et places · vagonWEB')), icon('out')) : h('p', {}, icon('coach'), h('span', {}, full))), drawn_].filter(Boolean));
   };
   draw();
-  if (!ended) api(`wagons?${new URLSearchParams({ line: l.line || '', operator: l.operator || '', headsign: l.headsign || '', from: l.from, to: l.to, start: l.start, crs: l.crs || '', crsTo: l.crsTo || '', ch: l.ch ? '1' : '' })}`).then((d) => { got = d || got; }).catch(() => {}).finally(() => { ended = true; draw(); });
+  if (!ended) api(`wagons?${new URLSearchParams({ line: l.line || '', operator: l.operator || '', headsign: l.headsign || '', from: l.from, to: l.to, start: l.start, crs: l.crs || '', crsTo: l.crsTo || '', ch: l.ch ? '1' : '', se: l.se ? '1' : '' })}`).then((d) => { got = d || got; }).catch(() => {}).finally(() => { ended = true; draw(); });
   // Aucun billet de 1re vendu sur ce trajet : le train n'en a pas.
   const b = l.crs && rides.length === 1 && toBuy(rides)[0];
   if (b) priceOf(b).then((x) => { const p = x?.price; if (p?.src === 'BR Fares' && p.second && !p.first) { second = true; draw(); } }).catch(() => {});
@@ -2021,7 +2021,7 @@ function passSetting() {
     h('div', { class: 'menu' }, h('a', { href: 'https://apps.apple.com/app/id579547877', target: '_blank', rel: 'noopener noreferrer', onclick: done('store') }, h('span', {}, 'Passer par l’App Store'), icon('out'))));
 }
 async function account() {
-  const boss = PAIR.includes(me.who), rtt = h('small', {}, '…'), nre = h('small', {}, '…'), note = h('small', {}, { on: 'Activées', ask: 'Activer', install: 'Activer', denied: 'Bloquées', none: 'Indisponibles' }[pushState()]), out = h('button', { class: 'danger', onclick: logout }, 'Se déconnecter');
+  const boss = PAIR.includes(me.who), rtt = h('small', {}, '…'), nre = h('small', {}, '…'), se = h('small', {}, '…'), note = h('small', {}, { on: 'Activées', ask: 'Activer', install: 'Activer', denied: 'Bloquées', none: 'Indisponibles' }[pushState()]), out = h('button', { class: 'danger', onclick: logout }, 'Se déconnecter');
   if (me.guest) return sheet(me.name, h('p', { class: 'said' }, `Pour ajouter tes trajets, demande un code à ${NAMES[PAIR[0]]}.`), h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: unlockForm }, 'Entrer mon code')), h('div', { class: 'menu' }, out));
   sheet(me.name, h('div', { class: 'menu' },
     h('button', { onclick: () => { if (pushState() === 'on') register(true).catch((e) => alert(e.message)); else enablePush().then(() => { note.textContent = pushState() === 'on' ? 'Activées' : 'Activer'; }); } }, h('span', {}, 'Notifications'), note),
@@ -2033,16 +2033,17 @@ async function account() {
     act('person', 'Personnes et invitations', { onclick: people }),
     h('button', { onclick: () => keyForm('rtt') }, icon('key'), h('span', {}, 'Realtime Trains'), rtt),
     h('button', { onclick: () => keyForm('nre') }, icon('key'), h('span', {}, 'National Rail'), nre),
+    h('button', { onclick: () => keyForm('se') }, icon('key'), h('span', {}, 'Trafikverket'), se),
     h('button', { onclick: quotaSheet }, icon('speed'), h('span', {}, 'Limites des services'), h('small', {}, full().length ? 'Presque atteintes' : '✓')),
     act('plus', 'Importer un zip', { onclick: async () => { if (tid !== 'main') { back(); await openTrip('main'); } pickZip(); } })),
   h('div', { class: 'menu' }, out));
-  if (boss) for (const [k, el] of [['rtt', rtt], ['nre', nre]]) api(k, {}, 'main').then(({ ok, set }) => { el.textContent = !set ? 'Sans clé' : ok ? '✓' : ok === false ? 'Clé refusée' : 'Sans réponse'; }).catch((e) => { el.textContent = e.message; });
+  if (boss) for (const [k, el] of [['rtt', rtt], ['nre', nre], ['se', se]]) api(k, {}, 'main').then(({ ok, set }) => { el.textContent = !set ? 'Sans clé' : ok ? '✓' : ok === false ? 'Clé refusée' : 'Sans réponse'; }).catch((e) => { el.textContent = e.message; });
 }
-// Clés gratuites des chemins de fer britanniques. National Rail donne la rame avec ses classes.
-const KEYS = { rtt: ['Realtime Trains'], nre: ['National Rail', 'https://raildata.org.uk/', ['Crée un compte gratuit sur Rail Data Marketplace.', 'Abonne-toi au produit « Live Departure Board ».', 'Copie la « Consumer key » de l’onglet Specification.']] };
+// Clés gratuites. National Rail donne la rame avec ses classes, Trafikverket le direct des trains suédois.
+const KEYS = { rtt: ['Realtime Trains'], nre: ['National Rail', 'https://raildata.org.uk/', ['Crée un compte gratuit sur Rail Data Marketplace.', 'Abonne-toi au produit « Live Departure Board ».', 'Copie la « Consumer key » de l’onglet Specification.'], 'Rail Data Marketplace'], se: ['Trafikverket', 'https://data.trafikverket.se/', ['Crée un compte gratuit sur le portail de Trafikverket.', 'Crée une clé pour l’API ouverte.', 'Colle-la ici.'], 'Portail de Trafikverket'] };
 function keyForm(k) {
-  const [name, url, how] = KEYS[k];
-  sheet(name, how && h('ol', { class: 'steps' }, how.map((t) => h('li', {}, t))), url && h('div', { class: 'menu' }, h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, h('span', {}, 'Rail Data Marketplace'), icon('out'))), h('form', { onsubmit: async (e) => {
+  const [name, url, how, site] = KEYS[k];
+  sheet(name, how && h('ol', { class: 'steps' }, how.map((t) => h('li', {}, t))), url && h('div', { class: 'menu' }, h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, h('span', {}, site), icon('out'))), h('form', { onsubmit: async (e) => {
     e.preventDefault();
     try { const r = await post(k, { token: e.target.token.value }, 'POST', 'main'); if (r.ok === false) alert(`Clé refusée par ${name}.`); account(); } catch (err) { alert(err.message); }
   } }, h('label', { for: 'r1' }, 'Nouvelle clé'), h('input', { id: 'r1', name: 'token', type: 'password', autocomplete: 'off', required: true }), h('button', { class: 'primary' }, 'Enregistrer')));

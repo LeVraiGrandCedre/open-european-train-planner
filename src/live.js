@@ -3,6 +3,7 @@
 // - TGV : flux GTFS-RT ouvert de la SNCF, en plus de l'horaire suisse, qui ne voit pas toujours les retards pris en France.
 // - Eurostar : flux GTFS-RT ouvert. Le train est reconnu par son numéro et sa date.
 // - Grande-Bretagne : Realtime Trains (api-portal.rtt.io), token saisi dans le carnet.
+import { swedishCars } from './pays.js';
 
 const ES_FEED = 'https://www.data.gouv.fr/api/1/datasets/r/9c3a3d5c-a52c-451e-89c8-32822af20bee';
 const SNCF_FEED = 'https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-trip-updates';
@@ -282,6 +283,7 @@ export function finnish(d) {
 function openTrain(l) {
   const num = String(l.line || '').match(/(\d{2,5})\s*$/)?.[1], op = l.operator || '';
   if (l.mode !== 'train' || !num) return null;
+  const se = swedishCars(l); if (se) return se;
   if (/sncb|nmbs/i.test(op)) return async () => { const kind = String(l.line).match(/^[A-Z]{1,3}/)?.[0]; return kind && belgian(await (await cached(`https://api.irail.be/composition/?${new URLSearchParams({ id: kind + num, format: 'json', lang: 'fr' })}`)).json(), l.from); };
   if (/^vr\b/i.test(op)) return async () => finnish(await (await cached(`https://rata.digitraffic.fi/api/v1/compositions/${l.start.slice(0, 10)}/${num}`)).json());
   return null;

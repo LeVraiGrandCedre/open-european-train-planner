@@ -1,4 +1,4 @@
-/* v5.8 */
+/* v5.9 */
 @font-face{font-family:Archivo;src:url(/vendor/archivo-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
 @property --c{syntax:'<color>';inherits:true;initial-value:#111111}
 /* ================= RÉGLAGES : tout l'aspect du carnet se change ici, une seule fois.

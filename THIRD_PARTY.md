@@ -12,7 +12,7 @@
 | Simplified country borders | `public/carbone.js` | Natural Earth, public domain |
 | Energy use of trains | `public/carbone.js` | EcoPassenger, SNCF Voyageurs, ADEME |
 
-National real-time sources: [Digitraffic](https://www.digitraffic.fi/en/) (Fintraffic, CC BY 4.0), [Entur](https://developer.entur.org) (NLOD), [iRail](https://docs.irail.be).
+National real-time sources: [Digitraffic](https://www.digitraffic.fi/en/) (Fintraffic, CC BY 4.0), [Entur](https://developer.entur.org) (NLOD), [iRail](https://docs.irail.be), [Trafikverket](https://data.trafikverket.se) (your own key).
 
 The app queries these services at run time. Their own terms apply to you when you host it:
 [transport.opendata.ch](https://transport.opendata.ch), [SNCF open data](https://transport.data.gouv.fr/datasets/horaires-sncf), Eurostar GTFS-RT, [Realtime Trains](https://api-portal.rtt.io) (your own key), [Transitous](https://transitous.org), [Transport for London](https://tfl.gov.uk/info-for/open-data-users/) (powered by TfL Open Data), [Digitraffic](https://www.digitraffic.fi/en/railway-traffic/) (Finland, CC BY 4.0), [Entur](https://developer.entur.org) (Norway, NLOD), [OpenFreeMap](https://openfreemap.org), [MET Norway](https://api.met.no), [Photon](https://photon.komoot.io), [Frankfurter](https://frankfurter.dev), [iRail](https://irail.be), [BR Fares](https://www.brfares.com/for-agents.txt) (fares supplied by Rail Settlement Plan), [SNCF fares](https://ressources.data.sncf.com) (ODbL), RegioJet, [Wikipedia](https://www.wikipedia.org) (CC BY-SA, asked only when someone opens a place), Coinbase and Kraken (exchange rates).
