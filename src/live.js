@@ -241,11 +241,32 @@ export async function rttOk(token, store) {
 // ---- composition réelle du jour (Train Formation Service d'opentransportdata.swiss, servi sans clé par transport.opendata.ch).
 // Chemins de fer suisses et trains qu'ils exploitent avec la France, l'Allemagne ou l'Italie. Connue environ 3 h avant le départ, tête du train en premier.
 const OPEN = 'https://transport.opendata.ch/v1';
+// Belgique (iRail) et Finlande (Digitraffic) publient aussi la rame du jour, sans clé. Ailleurs, rien d'ouvert : l'app renvoie vers la fiche du train.
+export function belgian(d, from) {
+  const seg = [].concat(d?.composition?.segments?.segment || []), plain = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[^a-z]/g, ''), at = seg.find((s) => plain(from) && plain(`${s.origin?.standardname}${s.origin?.name}`).includes(plain(from))) || seg[0];
+  return [].concat(at?.composition?.units?.unit || []).map((u) => {
+    const c = [Number(u.seatsFirstClass) + Number(u.seatsCoupeFirstClass) > 0 && 1, Number(u.seatsSecondClass) + Number(u.seatsCoupeSecondClass) > 0 && 2].filter(Boolean);
+    return { n: null, s: null, t: c.length ? 'coach' : 'locomotive', c, x: false };
+  });
+}
+export function finnish(d) {
+  return (d?.journeySections?.[0]?.wagons || []).map((w) => ({ n: w.salesNumber ? String(w.salesNumber) : null, s: null, t: w.catering ? 'restaurant' : 'coach', c: [], x: false }));
+}
+function openTrain(l) {
+  const num = String(l.line || '').match(/(\d{2,5})\s*$/)?.[1], op = l.operator || '';
+  if (l.mode !== 'train' || !num) return null;
+  if (/sncb|nmbs/i.test(op)) return async () => { const kind = String(l.line).match(/^[A-Z]{1,3}/)?.[0]; return kind && belgian(await (await cached(`https://api.irail.be/composition/?${new URLSearchParams({ id: kind + num, format: 'json', lang: 'fr' })}`)).json(), l.from); };
+  if (/^vr\b/i.test(op)) return async () => finnish(await (await cached(`https://rata.digitraffic.fi/api/v1/compositions/${l.start.slice(0, 10)}/${num}`)).json());
+  return null;
+}
 export async function formations(item) {
   const rides = (item.legs || []).filter((l) => l.mode !== 'walk'), out = [];
-  const legs = rides.length ? rides.map((l) => ({ from: l.from, to: l.to, start: l.start, ok: l.mode === 'train' && l.ch })) : [{ from: item.live?.from, to: item.live?.to, start: item.start, ok: item.live?.type === 'ch' }];
+  const legs = rides.length ? rides.map((l) => ({ from: l.from, to: l.to, start: l.start, ok: l.mode === 'train' && l.ch, l })) : [{ from: item.live?.from, to: item.live?.to, start: item.start, ok: item.live?.type === 'ch' }];
   for (const [n, l] of legs.entries()) {
-    if (!l.ok || new Date(l.start) - Date.now() > 10 * 3600e3 || n > 3) continue;
+    if (n > 3 || new Date(l.start) - Date.now() > 24 * 3600e3) continue;
+    const open = l.l && openTrain(l.l);
+    if (open) { try { const cars = await open(l.l); if (cars?.length) out.push({ leg: n, from: l.from, cars, loose: true }); } catch (e) { console.error('rame', e.message); } continue; }
+    if (!l.ok || new Date(l.start) - Date.now() > 10 * 3600e3) continue;
     const [date, time] = l.start.split('T');
     const c = (await (await cached(`${OPEN}/connections?${new URLSearchParams({ from: l.from, to: l.to, date, time: time.slice(0, 5), limit: '3' })}`)).json()).connections || [];
     const s = c.flatMap((x) => x.sections).find((x) => x.journey?.trip?.id && Math.abs(new Date(x.departure.departure) - new Date(l.start)) < 90e3);

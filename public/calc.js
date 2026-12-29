@@ -1,4 +1,4 @@
-/* v5.1 */
+/* v5.2 */
 // Calculs du carnet, sans page ni réseau : les mêmes fonctions sont vérifiées par tools/tests-voyage.
 export const MIN = 60000;
 export const hm = (s) => s?.slice(11, 16);
@@ -436,4 +436,24 @@ export function bikeRule(l, how) {
   }
   const f = BIKES.find(([re, x]) => x && re.test(name));
   return say(f ? f[how === 'bag' ? 2 : 1] : ['ask', `À vérifier${l.operator ? ` : ${l.operator}` : ''}`]);
+}
+
+// ================================================= classes d'une rame
+// « 1re : voitures 11 à 13 » quand les voitures ont un numéro, sinon « 1re dans 2 voitures sur 3 ». null si la source ne dit rien.
+export function classLine(cars) {
+  const all = cars.filter((c) => c.c?.length), of = (k) => all.filter((c) => c.c.includes(k));
+  if (!all.length) return null;
+  if (!of(1).length) return '2e classe seulement';
+  const names = (l) => { const n = l.map((c) => c.n); return n.length > 2 && n.every((x, k) => /^\d+$/.test(x) && (!k || Math.abs(x - n[k - 1]) === 1)) ? [Math.min(...n), Math.max(...n)].join(' à ') : n.join(', '); };
+  const say = (k, word) => { const l = of(k); return l.length && (all.every((c) => c.n) ? `${word} : ${l.length > 1 ? 'voitures' : 'voiture'} ${names(l)}` : `${word} dans ${l.length} voiture${l.length > 1 ? 's' : ''} sur ${all.length}`); };
+  return [say(1, '1re'), say(2, '2e')].filter(Boolean).join(' · ');
+}
+// Fiche du train sur vagonWEB : la composition prévue, 1re, 2e et bar, pour une grande partie de l'Europe. Seulement les compagnies qu'ils couvrent.
+const WAGONS = [[/deutsche bahn|db fernverkehr/i, 'DB'], [/sncf|ouigo/i, 'SNCF'], [/öbb|österreichische/i, 'ÖBB'], [/regiojet/i, 'RJ'], [/české dráhy|^čd/i, 'ČD'], [/pkp/i, 'PKPIC'], [/^máv|mav-start|máv-start/i, 'MÁV'], [/zssk|železničná spoločnosť/i, 'ZSSK'], [/^sj\b/i, 'SJ'], [/^vr\b/i, 'VR'], [/^cfr\b/i, 'CFR'], [/slovenske železnice|^sž/i, 'SŽ'], [/hžpp|hž putnički/i, 'HŽPP'], [/comboios de portugal|^cp\b/i, 'CP'], [/sbb|cff|schweizerische/i, 'SBB']];
+export function wagonPage(l) {
+  const line = String(l.line || ''), num = line.match(/(?:^|\s)(\d{2,5})$/)?.[1], code = WAGONS.find(([re]) => re.test(l.operator || ''))?.[1];
+  if (l.mode !== 'train' || !num || !code || /^(S|RE|RB|TER|U)\b/.test(line)) return null;
+  // L'année d'horaire commence à la mi-décembre.
+  const [y, m, d] = l.start.slice(0, 10).split('-').map(Number);
+  return `https://www.vagonweb.cz/razeni/vlak.php?${new URLSearchParams({ zeme: code, cislo: num, rok: String(m === 12 && d >= 13 ? y + 1 : y), lang: 'en' })}`;
 }

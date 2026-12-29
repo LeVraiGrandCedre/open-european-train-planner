@@ -1,8 +1,8 @@
-/* v5.1 */
+/* v5.2 */
 import { unzip } from '/zip.js';
 import * as carte from '/map.js';
 import { plan, gareOf } from '/gare.js';
-import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, carbon, resState, legLate, weatherPlaces, spot, gates, leaveState, rideText, speedOf, topSpeed, shotAt, onLine, passing, oncomingSide, toBuy, spotsAlong, readSpots, sameName, compare, verdict, passFee, seatsGermany, isGerman, bikeRule } from '/calc.js';
+import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, carbon, resState, legLate, weatherPlaces, spot, gates, leaveState, rideText, speedOf, topSpeed, shotAt, onLine, passing, oncomingSide, toBuy, spotsAlong, readSpots, sameName, compare, verdict, passFee, seatsGermany, isGerman, bikeRule, classLine, wagonPage } from '/calc.js';
 
 const $ = (s) => document.querySelector(s);
 const main = $('#main');
@@ -398,7 +398,7 @@ const rames = {};
 const realCars = (i, n = 0) => rames[i.id]?.list.find((x) => x.leg === n)?.cars;
 async function loadRame(i) {
   const soon = new Date(i.start) - Date.now();
-  if (!navigator.onLine || soon > 10 * 3600e3 || endOf(i) < Date.now() || !(i.live?.type === 'ch' || i.legs?.some((l) => l.ch)) || rames[i.id]?.at > Date.now() - (realCars(i) ? 15 : 2) * MIN) return false;
+  if (!navigator.onLine || soon > 10 * 3600e3 || endOf(i) < Date.now() || !(i.live?.type === 'ch' || i.legs?.some((l) => l.ch || /sncb|nmbs|^vr\b/i.test(l.operator || ''))) || rames[i.id]?.at > Date.now() - (realCars(i) ? 15 : 2) * MIN) return false;
   try { rames[i.id] = { at: Date.now(), list: await api(`rame/${i.id}`) }; return rames[i.id].list.some((x) => x.cars); } catch { return false; }
 }
 const sectorOf = (i) => realCars(i)?.find((c) => c.n && c.n === String(seatOf(i)?.coach))?.s;
@@ -422,10 +422,12 @@ function rame(i, n = 0) {
   if (!cars) return null;
   const right = (formOf0(i)?.dir || 'right') === 'right', list = right ? [...cars].reverse() : cars, decks = formOf0(i)?.decks === 2, low = decks && /basse/i.test(i.plan?.title || '');
   const groups = list.reduce((g, c) => { if (g.at(-1)?.s === c.s) g.at(-1).k += c.t === 'locomotive' ? 0.45 : 1; else g.push({ s: c.s, k: c.t === 'locomotive' ? 0.45 : 1 }); return g; }, []);
-  return h('div', { class: 'consist names real' }, h('p', { class: right ? 'right' : 'left' }, right ? 'Sens de la marche →' : '← Sens de la marche'),
+  // Certaines sources ne disent pas quel bout est devant : on ne l'invente pas.
+  const loose = rames[i.id]?.list.find((x) => x.leg === n)?.loose;
+  return h('div', { class: 'consist names real' }, !loose && h('p', { class: right ? 'right' : 'left' }, right ? 'Sens de la marche →' : '← Sens de la marche'),
     h('div', { class: 'cars' }, list.map((c) => h('span', { class: [mine && c.n === mine && 'mine', mine && c.n === mine && low && 'low', decks && c.t !== 'locomotive' && 'two', c.c.includes(1) && 'one', c.t === 'restaurant' && 'bar-car', c.t === 'locomotive' && 'loco', c.x && 'shut'].filter(Boolean).join(' ') }, h('i'), h('small', {}, c.n || (c.t === 'restaurant' ? 'Bar' : '\u00a0'))))),
     groups.some((g) => g.s) && h('div', { class: 'sectors' }, groups.map((g) => { const x = h('b', { class: g.s && g.s === (mine && sectorOf(i)) ? 'on' : null }, g.s || ''); x.style.flex = g.k; return x; })),
-    h('p', { class: 'day' }, mine && sectorOf(i) ? h('b', {}, `Voiture ${mine} : secteur ${sectorOf(i)}. `) : '', 'Composition du jour.'));
+    h('p', { class: 'day' }, mine && sectorOf(i) ? h('b', {}, `Voiture ${mine} : secteur ${sectorOf(i)}. `) : '', [classLine(cars), 'composition du jour'].filter(Boolean).join(' · ')));
 }
 function consist(i) {
   const real = rame(i);
@@ -570,10 +572,14 @@ function sheetMap(track, load) {
   setTimeout(async () => { try { await draw(load ? await load() : [Object.assign([...track.line], { walk: track.legs?.every((l) => l.mode === 'walk') })]); } catch { host.remove(); } }, 0);
   return host;
 }
-// Rame britannique : combien de voitures si on le sait, et le dessin de la rame chez Realtime Trains.
+// Rame : combien de voitures, quelles classes, et la page qui la dessine quand personne ne la publie librement.
 function unitRow(i) {
-  const d = good(i), [, id, date] = String(d?.uid || '').match(/^gb-nr:(\w+):(\d{4}-\d\d-\d\d)$/) || [];
-  return id && act('coach', d.cars ? `${d.cars} voiture${d.cars > 1 ? 's' : ''}` : 'Voir la rame', { href: `https://www.realtimetrains.co.uk/service/gb-nr:${id}/${date}/detailed`, target: '_blank', rel: 'noopener noreferrer' });
+  const d = good(i), [, id, date] = String(d?.uid || '').match(/^gb-nr:(\w+):(\d{4}-\d\d-\d\d)$/) || [], out = { target: '_blank', rel: 'noopener noreferrer' };
+  if (!id) return (i.legs || []).map((l) => [l, wagonPage(l)]).filter(([, url]) => url).map(([l, url]) => h('a', { href: url, ...out }, icon('coach'), h('span', {}, `Voitures · ${l.line}`, h('small', { class: 'sub' }, '1re, 2e, bar et places · vagonWEB')), icon('out')));
+  const sub = h('small', { class: 'sub' }, 'Dessin de la rame · Realtime Trains'), b = toBuy(legsOf(i))[0];
+  // Aucun billet de 1re vendu sur ce trajet : le train n'en a pas.
+  if (b) priceOf(b).then((x) => { const p = x?.price; if (p?.src === 'BR Fares' && p.second && !p.first) sub.textContent = `2e classe seulement · ${sub.textContent}`; }).catch(() => {});
+  return h('a', { href: `https://www.realtimetrains.co.uk/service/gb-nr:${id}/${date}/detailed`, ...out }, icon('coach'), h('span', {}, d.cars ? `${d.cars} voiture${d.cars > 1 ? 's' : ''}` : 'Voitures du train', sub), icon('out'));
 }
 // ---- changements d'un trajet en plusieurs trains
 const lineName = (l) => [l.line || l.operator, l.headsign && `vers ${l.headsign}`].filter(Boolean).join(' ');

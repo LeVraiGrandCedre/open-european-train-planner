@@ -48,6 +48,8 @@ The screenshots show a made-up trip.
 | Eurostar | Transitous | Eurostar feed | usual order |
 | Germany and others | Transitous | depends on the country | trains shared with Switzerland |
 
+Today’s train formation with 1st and 2nd class: Switzerland and its cross-border trains, Belgium (iRail). Finland (Digitraffic) gives the cars without the classes. Great Britain gives the number of cars. Other long-distance trains link to their page on vagonWEB.
+
 Prices, only where someone publishes them without a key: Switzerland (transport.opendata.ch), Great Britain walk-up fares (BR Fares), SNCF price ranges, RegioJet. Everywhere else you type the price you see. Pass prices, reservation fees and bike rules are written in `public/calc.js` (late 2026) and need a yearly update.
 
 Metros: Transport for London (live, with platforms and disruptions), Transitous elsewhere (live in Paris, mostly timetables in Germany). Nothing for the Glasgow Subway yet.

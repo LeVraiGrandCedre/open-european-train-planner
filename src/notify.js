@@ -87,7 +87,7 @@ async function leaveBase(env, trip, item, tid, now, who) {
 export async function rameOf(env, item, who = 'owner') {
   const k = `live:rame:${item.key || item.id}`, old = await getJson(env, k);
   if (old && Date.now() - old.at < (old.data.some((x) => x.cars) ? 30 : 10) * MIN) return old.data;
-  if (!(await spend(env, who, 'ch'))) return old?.data || [];
+  if (!(await spend(env, who, item.legs?.some((l) => l.ch) || item.live?.type === 'ch' ? 'ch' : 'eu'))) return old?.data || [];
   const data = await formations(item);
   await setKv(env, k, JSON.stringify({ at: Date.now(), data }));
   return data;

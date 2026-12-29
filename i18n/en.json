@@ -786,5 +786,16 @@
  "Prix officiel, sans frais": "Official price, no fees",
  "60 étapes au maximum": "60 steps at most",
  "Voir la rame": "See the train",
- "{0} voiture{1}": "{0} car{1}"
+ "{0} voiture{1}": "{0} car{1}",
+ "composition du jour": "today’s train",
+ "Voitures · {0}": "Cars · {0}",
+ "1re, 2e, bar et places · vagonWEB": "1st, 2nd, bar and seats · vagonWEB",
+ "Dessin de la rame · Realtime Trains": "Train diagram · Realtime Trains",
+ "2e classe seulement · {0}": "2nd class only · {0}",
+ "Voitures du train": "Cars of this train",
+ "2e classe seulement": "2nd class only",
+ " à ": " to ",
+ "{0} dans {1} voiture{2} sur {3}": "{0} in {1} car{2} of {3}",
+ "voitures": "cars",
+ "voiture": "car"
 }

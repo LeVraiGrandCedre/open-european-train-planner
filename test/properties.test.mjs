@@ -390,6 +390,7 @@ test('plan de gare : une position se pose au bon endroit, distances et angles co
 }), 300));
 // ================================================= acheter, repères
 import { fare, readBritish, readSwiss, readFrench, sourceOf } from '../src/fares.js';
+import { belgian, finnish } from '../src/live.js';
 import { spotNotes } from '../src/notify.js';
 test('acheter : un vendeur par suite de trains, la Suisse aux CFF, la Grande-Bretagne sur la page de tarifs du trajet, jamais de lien douteux', () => {
   const T = (o) => ({ mode: 'train', from: 'A', to: 'B', start: '2027-01-05T10:02+01:00', ...o });
@@ -470,4 +471,13 @@ test('vélo : chaque train reçoit une réponse, et l’inconnu reste « à vér
   check(fc.property(fc.string(), fc.string(), fc.constantFrom('up', 'bag'), (operator, line, how) => { const r = calc.bikeRule({ operator, line, from: 'A', to: 'B' }, how); assert.ok(['ok', 'book', 'no', 'ask'].includes(r.s) && r.t); }));
   const s = (operator, line, how, to = 'B') => calc.bikeRule({ operator, line, from: 'London', to }, how).s;
   assert.deepEqual([s('SNCF VOYAGEURS', 'TGV Lyria 1', 'up'), s('SNCF VOYAGEURS', 'TGV Lyria 1', 'bag'), s('Eurostar', '', 'up', 'Paris Nord'), s('Eurostar', '', 'up', 'Bruxelles-Midi'), s('SNCF VOYAGEURS', 'TER 1', 'up'), s('SNCF VOYAGEURS', 'TGV INOUI 1', 'up'), s('Compagnie X', '', 'up')], ['no', 'ok', 'no', 'book', 'ok', 'book', 'ask']);
+});
+test('rames : classes lues ou tues, jamais inventées ; lien seulement vers un train numéroté d’une compagnie couverte', () => {
+  const u = (a, b) => ({ seatsFirstClass: String(a), seatsCoupeFirstClass: '0', seatsSecondClass: String(b), seatsCoupeSecondClass: '0' }), S = (name, ...unit) => ({ origin: { name, standardname: name }, composition: { units: { unit } } });
+  const d = { composition: { segments: { segment: [S('Aa', u(0, 0), u(16, 70), u(0, 100)), S('Bé', u(0, 90))] } } };
+  assert.deepEqual(belgian(d, 'Aa').map((x) => x.t + x.c), ['locomotive', 'coach1,2', 'coach2']); assert.equal(belgian(d, 'Bé').length, 1); assert.deepEqual(belgian({}, 'x'), []); assert.deepEqual(finnish(null), []);
+  assert.equal(calc.classLine(belgian(d, 'Aa')), '1re dans 1 voiture sur 2 · 2e dans 2 voitures sur 2'); assert.equal(calc.classLine(belgian(d, 'Bé')), '2e classe seulement'); assert.equal(calc.classLine(finnish({ journeySections: [{ wagons: [{ salesNumber: 1 }] }] })), null);
+  assert.equal(calc.classLine([11, 12, 13].map((n) => ({ n: String(n), c: [1] })).concat({ n: '14', c: [2] })), '1re : voitures 11 à 13 · 2e : voiture 14');
+  const p = (operator, line, start = '2026-12-29T10:00+01:00') => calc.wagonPage({ mode: 'train', operator, line, start }); assert.match(p('DB Fernverkehr AG', 'ICE 173'), /zeme=DB&cislo=173&rok=2027/); assert.match(p('SNCF VOYAGEURS', 'TGV INOUI 6611', '2026-12-01T10:00+01:00'), /cislo=6611&rok=2026/);
+  for (const x of [p('DB Regio', 'RE 5'), p('Inconnue', 'IC 12'), p('SBB', 'IC1'), p('DB Fernverkehr AG', '')]) assert.equal(x, null);
 });
