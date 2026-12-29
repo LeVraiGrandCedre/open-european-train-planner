@@ -1,3 +1,4 @@
+/* v4.0 */
 // Calculs du carnet, sans page ni réseau : les mêmes fonctions sont vérifiées par tools/tests-voyage.
 export const MIN = 60000;
 export const hm = (s) => s?.slice(11, 16);
@@ -320,7 +321,7 @@ export function toBuy(legs) {
     if (last && shop && last.shop?.name === shop.name) { last.legs.push(l); last.to = l.to; continue; }
     out.push({ shop, from: l.from, to: l.to, start: l.start, legs: [l] });
   }
-  return out.map(({ legs: all, ...x }) => (all.length > 1 && all[0].uic && x.shop ? { ...x, shop: shopOf({ ...all[0], to: x.to, uicTo: all.at(-1).uicTo }) } : x));
+  return out.map(({ legs: all, ...x }) => ({ ...x, legs: all, shop: all.length > 1 && all[0].uic && x.shop ? shopOf({ ...all[0], to: x.to, uicTo: all.at(-1).uicTo }) : x.shop }));
 }
 
 // ---- repères le long d'un train, choisis par le voyageur : { id, n: nom, p: [lat, lon], who: [à qui l'annoncer] }
@@ -343,4 +344,96 @@ export function readSpots(text) {
   else if (/^\s*[{[]/.test(t)) { let d = null; try { d = JSON.parse(t); } catch {} for (const f of d?.features || []) if (f?.geometry?.type === 'Point') add(f.properties?.name || f.properties?.title, f.geometry.coordinates[1], f.geometry.coordinates[0]); }
   else for (const l of t.split(/\r?\n/)) { const m = l.match(/^\s*"?(.+?)"?\s*[,;\t]\s*(-?\d{1,2}(?:\.\d+)?)\s*[,;\t]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/); if (m) add(m[1], m[2], m[3]); }
   return out;
+}
+
+// ================================================= pass ou billets
+// Interrail Global Pass, prix CFF en CHF, jeune puis adulte, 1re puis 2e. Senior : 10 % de moins que l'adulte. Adulte dès 22 jours : déduit du tarif jeune (25 % de moins), à quelques francs près.
+// days : jours de voyage à choisir ; span : durée totale. Un pass continu couvre tous les jours de sa durée.
+export const PASSES = [
+  { id: '4', days: 4, span: 30, youth: [262, 202], adult: [349, 269] }, { id: '5', days: 5, span: 30, youth: [294, 228], adult: [393, 303] }, { id: '7', days: 7, span: 30, youth: [353, 272], adult: [471, 362] },
+  { id: '10', days: 10, span: 60, youth: [414, 319], adult: [552, 425] }, { id: '15', days: 15, span: 60, youth: [512, 395], adult: [683, 526] },
+  { id: 'c15', span: 15, youth: [440, 340], adult: [588, 453] }, { id: 'c22', span: 22, youth: [542, 418], adult: [723, 557] }, { id: 'c1', span: 30, youth: [645, 496], adult: [860, 661] }, { id: 'c2', span: 60, youth: [764, 589], adult: [1019, 785] }, { id: 'c3', span: 91, youth: [885, 682], adult: [1180, 909] },
+];
+export const passPrice = (p, age, cls) => { const n = cls === 'first' ? 0 : 1; return age === 'youth' ? p.youth[n] : age === 'senior' ? Math.round(p.adult[n] * 0.9) : p.adult[n]; };
+
+// Supplément avec un pass, en euros, [2e], [1re] : relevés de Seat61, fin 2026. null : inconnu, à saisir. Seuls les suppléments obligatoires comptent.
+const FEES = [
+  [/caledonian|sleeper|nightjet|couchette|nuit/i, null], [/lyria/i, [29, 29], [39, 39]], [/frecc|trenitalia fr/i, [13, 13], [13, 13]], [/regiojet/i, [1.3, 2.8], [1.3, 2.8]],
+  [/ouigo (train )?classique/i, [5, 10], [5, 10]], [/tgv|ouigo|inoui/i, [10, 20], [10, 20]], [/intercit[ée]s/i, [0, 20], [0, 20]], [/\beip\b/i, [10, 10], [10, 10]],
+];
+const INCLUDED = /sbb|cff|\bbls\b|s[üu]dostbahn|\bsob\b|mbc|tpf|tpg|rhätische|db fernverkehr|deutsche bahn|\bdb\b|\bice\b|öbb|railjet|\brjx?\b|nederlandse|^ns\b|sncb|nmbs|\bter\b|dsb|scotrail|lner|avanti|lumo|northern|transpennine|great western|gwr|crosscountry|české dráhy|\bčd\b/i;
+export function passFee(l) {
+  const name = `${l.operator || ''} ${l.line || ''}`;
+  if (/eurostar/i.test(name)) return /london|londres/i.test(`${l.from} ${l.to}`) ? { second: [35, 35], first: [40, 43] } : { second: [27, 32], first: [32, 37] };
+  const f = FEES.find(([re]) => re.test(name));
+  if (f) return f[1] ? { second: f[1], first: f[2] } : null;
+  return INCLUDED.test(name) || (l.crs && l.crsTo) || (l.uic && l.uicTo) ? { second: [0, 0], first: [0, 0] } : null;
+}
+// Grandes lignes allemandes : la place est facultative. ČD la vend environ 3 € par train ; à la DB, un seul prix pour tout le trajet, changements compris.
+export const isGerman = (l) => /db fernverkehr|\bice\b/i.test(`${l.operator || ''} ${l.line || ''}`);
+export function seatsGermany(legs, cls = 'second') {
+  const n = (legs || []).filter(isGerman).length;
+  return n ? { n, cd: Math.round(n * 3.06 * 100) / 100, db: cls === 'first' ? 6.9 : 5.5 } : null;
+}
+
+const add = (a, b) => [a[0] + b[0], a[1] + b[1]], mid = (x) => (x[0] + x[1]) / 2;
+// rows : { day, ticket: { second, first }, fee: { second, first } }, montants en CHF, [min, max] ou null si inconnu.
+export function compare(rows, age, cls) {
+  const sum = (list) => list.reduce((s, x) => (x ? { sum: add(s.sum, x), missing: s.missing } : { ...s, missing: s.missing + 1 }), { sum: [0, 0], missing: 0 });
+  const days = [...new Set(rows.map((r) => r.day))].sort(), of = (d) => rows.filter((r) => r.day === d), num = (d) => Date.parse(d) / 864e5;
+  const t = Object.fromEntries(days.map((d) => [d, sum(of(d).map((r) => r.ticket[cls]))])), f = Object.fromEntries(days.map((d) => [d, sum(of(d).map((r) => r.fee[cls]))]));
+  const total = (list) => list.reduce((s, x) => ({ sum: add(s.sum, x.sum), missing: s.missing + x.missing }), { sum: [0, 0], missing: 0 });
+  const tickets = total(days.map((d) => t[d]));
+  // Un jour dont on ignore le prix du billet va au pass d'abord ; sinon, le jour où le pass fait gagner le plus.
+  const gain = (d) => (t[d].missing && !f[d].missing ? Infinity : f[d].missing && !t[d].missing ? -Infinity : mid(t[d].sum) - mid(f[d].sum));
+  let pass = null;
+  for (const p of PASSES) for (const start of days) {
+    const inside = days.filter((d) => num(d) >= num(start) && num(d) < num(start) + p.span).sort((a, b) => gain(b) - gain(a));
+    const used = (p.days ? inside.slice(0, p.days) : inside).filter((d) => gain(d) > 0 || (gain(d) === -Infinity ? false : t[d].missing));
+    if (!used.length) continue;
+    const price = passPrice(p, age, cls), r = total([{ sum: [price, price], missing: 0 }, ...days.map((d) => (used.includes(d) ? f[d] : t[d]))]), o = { ...r, pass: p, price, used: used.sort(), rest: days.filter((d) => !used.includes(d)) };
+    if (!pass || o.missing < pass.missing || (o.missing === pass.missing && mid(o.sum) < mid(pass.sum))) pass = o;
+  }
+  return { tickets, pass };
+}
+// Le verdict n'est ferme que si les fourchettes ne se croisent pas. Billets manquants : le seuil au-delà duquel le pass gagne.
+export function verdict({ tickets, pass }) {
+  if (!pass) return { best: tickets.missing ? null : 'tickets' };
+  if (pass.missing) return { best: null, missing: pass.missing };
+  if (tickets.missing) { const over = pass.sum[1] - tickets.sum[0]; return over <= 0 ? { best: 'pass', by: null } : { best: null, over, missing: tickets.missing }; }
+  if (pass.sum[1] < tickets.sum[0]) return { best: 'pass', by: mid(tickets.sum) - mid(pass.sum) };
+  if (tickets.sum[1] <= pass.sum[0]) return { best: 'tickets', by: mid(pass.sum) - mid(tickets.sum) };
+  return { best: null, close: true, over: mid(pass.sum) };
+}
+
+// Page d'encyclopédie d'un lieu : seulement si elle porte son nom, sinon on lirait la page du voisin.
+const plainName = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+export function sameName(name, pages) {
+  const n = plainName(name), words = n.split(' ').filter((w) => w.length > 2 && !/^(the|des|les|sur|mont|lac|loch|ben|chateau|cathedrale|saint)$/.test(w));
+  return pages.find((p) => plainName(p.title) === n) || pages.find((p) => { const t = plainName(p.title).split(' '); return words.length > 0 && words.every((w) => t.includes(w)); }) || null;
+}
+
+// ================================================= vélo
+// Règles des compagnies (Seat61, Eurostar et SNCF, décembre 2026). s : ok, book (à réserver), no, ask (à vérifier). how : up (monté) ou bag (en housse).
+const BIKES = [
+  [/lyria/i, ['no', 'Jamais monté'], ['ok', 'Gratuit, housse de 120 × 90 cm au plus']],
+  [/eurostar/i, null, null],
+  [/ouigo (train )?classique/i, ['ask', 'À vérifier chez Ouigo'], ['ask', 'À vérifier chez Ouigo']], [/ouigo/i, ['no', 'Jamais monté'], ['ask', 'Conditions à voir à l’achat']],
+  [/\bter\b/i, ['ok', 'Souvent gratuit ; réservation dans certaines régions l’été'], ['ok', 'Gratuit, 120 × 90 cm au plus']],
+  [/tgv|inoui|intercit[ée]s|sncf/i, ['book', 'Certains trains seulement, environ 10 €, avec le billet'], ['ok', 'Gratuit, 130 × 90 cm au plus']],
+  [/frecc/i, ['no', 'Jamais monté'], ['ok', 'Dans une housse fermée']],
+  [/railjet|\brjx?\b/i, ['book', 'Place 3 €, plus un billet vélo d’environ 9 €'], ['ask', 'À vérifier chez ÖBB']],
+  [/\bice\b/i, ['book', 'Certains ICE seulement, environ 10 €'], ['ask', 'À vérifier à la DB']], [/db fernverkehr/i, ['book', 'Environ 10 €'], ['ask', 'À vérifier à la DB']],
+  [/nightjet|european sleeper/i, ['book', 'À ajouter en réservant'], ['ask', 'À vérifier']],
+  [/sbb|cff|schweizerische|\bbls\b|s[üu]dostbahn/i, ['ok', 'Carte journalière vélo 15 CHF ; place à réserver dans certains IC de mars à octobre'], ['ask', 'À vérifier aux CFF']],
+  [/sncb|nmbs/i, ['ok', 'Billet vélo d’environ 5 €'], ['ask', 'À vérifier à la SNCB']], [/nederlandse|^ns\b/i, ['ok', 'Hors pointe, 8,50 € par jour'], ['ask', 'À vérifier aux NS']],
+];
+export function bikeRule(l, how) {
+  const name = `${l.operator || ''} ${l.line || ''}`, say = ([s, t]) => ({ s, t }), ends = `${l.from} ${l.to}`;
+  if (/eurostar/i.test(name)) {
+    if (how === 'bag') return say(['book', 'Gratuit jusqu’à 85 cm. Au-delà, à réserver, 120 × 90 cm au plus']);
+    return say(/london|londres/i.test(ends) && /bru[xs]|amsterdam|rotterdam/i.test(ends) ? ['book', 'Certains trains, 45 à 60 £'] : ['no', 'Jamais monté sur ce trajet']);
+  }
+  const f = BIKES.find(([re, x]) => x && re.test(name));
+  return say(f ? f[how === 'bag' ? 2 : 1] : ['ask', `À vérifier${l.operator ? ` : ${l.operator}` : ''}`]);
 }

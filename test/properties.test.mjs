@@ -389,6 +389,7 @@ test('plan de gare : une position se pose au bon endroit, distances et angles co
   assert.ok(Math.abs(Math.hypot(q[0] - 40, q[1] - 90) - Math.hypot(east, north)) < 0.01); assert.equal(onPlan(undefined, p), null); assert.equal(onPlan('1 2 3', p), null);
 }), 300));
 // ================================================= acheter, repères
+import { fare, readBritish, readSwiss, readFrench, sourceOf } from '../src/fares.js';
 import { spotNotes } from '../src/notify.js';
 test('acheter : un vendeur par suite de trains, la Suisse aux CFF, la Grande-Bretagne chez ScotRail, jamais de lien douteux', () => {
   const T = (o) => ({ mode: 'train', from: 'A', to: 'B', start: '2027-01-05T10:02+01:00', ...o });
@@ -410,4 +411,63 @@ test('repères : import KML, GPX, GeoJSON et texte ; le reste est ignoré', () =
   assert.deepEqual(calc.readSpots(JSON.stringify({ features: [{ geometry: { type: 'Point', coordinates: [-5.004, 56.797] }, properties: { name: 'Ben & Nevis' } }, { geometry: null }] })), one);
   assert.deepEqual(calc.readSpots('Ben & Nevis, 56.797, -5.004\nn’importe quoi\nFaux, 156, 3\nBen & Nevis; 56.797; -5.004'), one);
   check(fc.property(fc.string(), (s) => { for (const x of calc.readSpots(s)) assert.ok(x.n && x.p.every(Number.isFinite)); }), 500);
+});
+// ================================================= prix, pass ou billets
+
+const rng = fc.option(fc.tuple(fc.integer({ min: 0, max: 400 }), fc.integer({ min: 0, max: 200 })).map(([a, b]) => [a, a + b]), { nil: null, freq: 6 });
+const rowArb = (r) => fc.record({ day: fc.integer({ min: 0, max: 75 }).map((n) => new Date(Date.UTC(2027, 2, 1 + n)).toISOString().slice(0, 10)), ticket: fc.record({ second: r, first: r }), fee: fc.record({ second: r, first: r }) });
+const known_ = rng.filter(Boolean), mid_ = (x) => (x[0] + x[1]) / 2;
+test('pass ou billets : jamais pire que tout au pass, jours permis respectés, chaque trajet payé une fois', () => check(fc.property(fc.array(rowArb(known_), { minLength: 1, maxLength: 12 }), fc.constantFrom('youth', 'adult', 'senior'), fc.constantFrom('second', 'first'), (rows, age, cls) => {
+  const { tickets, pass } = calc.compare(rows, age, cls), days = [...new Set(rows.map((r) => r.day))];
+  assert.equal(tickets.sum[0], rows.reduce((s, r) => s + r.ticket[cls][0], 0)); assert.equal(tickets.missing, 0);
+  if (!pass) return;
+  const p = pass.pass, n = (d) => Date.parse(d) / 864e5;
+  assert.ok(!p.days || pass.used.length <= p.days); assert.ok(n(pass.used.at(-1)) - n(pass.used[0]) < p.span);
+  assert.deepEqual([...pass.used, ...pass.rest].sort(), days.sort());
+  const want = pass.price + rows.reduce((s, r) => s + r[pass.used.includes(r.day) ? 'fee' : 'ticket'][cls][0], 0); assert.ok(Math.abs(pass.sum[0] - want) < 1e-6);
+  // Recherche exhaustive sur les pass : aucun ne fait mieux en couvrant tout le voyage d'un coup.
+  const all = days.sort(), len = n(all.at(-1)) - n(all[0]);
+  for (const q of calc.PASSES) if (len < q.span && (!q.days || all.length <= q.days)) assert.ok(mid_(pass.sum) <= calc.passPrice(q, age, cls) + rows.reduce((s, r) => s + mid_(r.fee[cls]), 0) + 1e-6);
+}), 600));
+test('verdict : ferme seulement si les fourchettes ne se croisent pas, et rien d’inconnu n’est caché', () => check(fc.property(fc.array(rowArb(rng), { minLength: 1, maxLength: 8 }), (rows) => {
+  const r = calc.compare(rows, 'adult', 'second'), v = calc.verdict(r), lost = rows.filter((x) => !x.ticket.second).length;
+  assert.equal(r.tickets.missing, lost);
+  if (v.best === 'pass') assert.ok(!r.pass.missing && r.pass.sum[1] <= r.tickets.sum[0]);
+  if (v.best === 'tickets') assert.ok(!lost && (!r.pass || r.tickets.sum[1] <= r.pass.sum[0]));
+  if (r.pass && !r.pass.missing && !v.best) assert.ok(v.over > 0);
+}), 600));
+test('réservations : ČD par train, DB pour tout le trajet, rien hors des grandes lignes allemandes', () => {
+  const ice = { mode: 'train', operator: 'DB Fernverkehr AG', line: 'ICE 1' };
+  assert.equal(calc.seatsGermany([{ operator: 'SBB', line: 'IC 1' }]), null); assert.deepEqual(calc.seatsGermany([ice, { operator: 'DB Regio' }, ice], 'first'), { n: 2, cd: 6.12, db: 6.9 });
+  assert.deepEqual(calc.passFee(ice).second, [0, 0]); assert.equal(calc.passFee({ operator: 'Compagnie inconnue' }), null); assert.equal(calc.passFee({ operator: 'ÖBB', line: 'Nightjet 1' }), null);
+  assert.deepEqual(calc.passFee({ operator: 'Eurostar', from: 'Bruxelles', to: 'Paris' }).second, [27, 32]); assert.ok(calc.passPrice(calc.PASSES[0], 'youth', 'first') > calc.passPrice(calc.PASSES[0], 'youth', 'second'));
+});
+test('prix : lecture des sources, billets d’une autre compagnie écartés, réponse gardée, budget respecté', async () => {
+  const t = 'STANDARD · RETURNS · Valid via any permitted route\n   Public: adult £9.00\nSTANDARD · SINGLES · Rouge services only · fares priced by ROUGE\n   Public: adult £20.00, child £10\nSTANDARD · SINGLES · Valid only via York — tickets\n   Public: adult £1,040.80, child £2\nFIRST CLASS · SINGLES · Valid via any permitted route\n   Public: adult £80.00\nPlusBus · X\n   Public: adult £2.00';
+  assert.deepEqual([readBritish(t, 'Bleu Rail').second, readBritish(t, 'Rouge').second, readBritish(t, '').first], [[1040.8, 1040.8], [20, 1040.8], [80, 80]]);
+  assert.equal(readSwiss({ code: 404 }), null); assert.deepEqual(readSwiss({ currency: 'CHF', fares: { '2nd': { full: 10, halfFare: 5 } } }).half.second, [5, 5]);
+  assert.equal(readFrench([{ transporteur: 'OUIGO', classe: '2', profil_tarifaire: 'Tarif Normal', prix_minimum: 5, prix_maximum: 9 }], 'autre').second, null);
+  assert.equal(sourceOf({ op: 'Eurostar', crs: 'AAA', crsTo: 'BBB' }), null); assert.equal(sourceOf({ op: 'SNCF', line: 'TER 1' }), null);
+  const old = globalThis.fetch, m = new Map(); let calls = 0, open = true;
+  globalThis.fetch = async () => { calls++; return Response.json({ result: { content: [{ text: t }] } }); };
+  try {
+    const q = { op: 'Bleu Rail', crs: 'AAA', crsTo: 'BBB', day: '2027-05-01', time: '10:00', a: [0, 0], b: [0, 0] }, s = { get: async (k) => m.get(k), set: async (k, v) => m.set(k, v), take: async () => open }, now = Date.UTC(2027, 3, 1);
+    await fare(q, s, now); await fare(q, s, now + 864e5); assert.equal(calls, 1); open = false; assert.equal(await fare({ ...q, crsTo: 'CCC' }, s, now), null); assert.equal(calls, 1);
+    open = true; globalThis.fetch = async () => { throw new Error('coupé'); }; assert.deepEqual((await fare(q, s, now + 40 * 864e5)).first, [80, 80]);
+  } finally { globalThis.fetch = old; }
+});
+test('mise à jour : tous les fichiers portent la même version, sinon le téléphone refuse le mélange', async () => {
+  const { readFile } = await import('node:fs/promises'), read = (f) => readFile(new URL(`../public/${f}`, import.meta.url), 'utf8'), v = (await read('sw.js')).match(/VERSION = '([\d.]+)'/)[1];
+  for (const f of ['app.js', 'map.js', 'calc.js', 'gare.js', 'zip.js', 'app.css', 'index.html']) assert.ok((await read(f)).includes(`v${v} */`), `${f} n'est pas en ${v}`);
+});
+test('lieux : jamais la page du voisin ; la notification dit de quel lieu elle parle', () => {
+  const P = (...t) => t.map((title) => ({ title }));
+  assert.equal(calc.sameName('Rannoch Moor', P('Glen Etive')), null); assert.equal(calc.sameName('Loch Trèig', P('Loch Lomond', 'Loch Treig')).title, 'Loch Treig'); assert.equal(calc.sameName('Ben Nevis', P('Glen Nevis (hôtel)', 'Ben Nevis')).title, 'Ben Nevis'); assert.equal(calc.sameName('Ben More', P('Ben Vorlich')), null);
+  const i = { ...ride_('2027-01-10T12:00+01:00', '2027-01-10T13:00+01:00'), path: [north.line[0], north.line.at(-1)], spots: [{ id: 'a', n: 'Tour', p: [50.5, 6], who: ['pj'] }] }, at = calc.spotsAlong(i, north, 0, 0)[0].at;
+  assert.equal(spotNotes(i, { depDelay: 0, arrDelay: 0 }, north, at - 3 * MIN)[0].spot, 'a');
+});
+test('vélo : chaque train reçoit une réponse, et l’inconnu reste « à vérifier »', () => {
+  check(fc.property(fc.string(), fc.string(), fc.constantFrom('up', 'bag'), (operator, line, how) => { const r = calc.bikeRule({ operator, line, from: 'A', to: 'B' }, how); assert.ok(['ok', 'book', 'no', 'ask'].includes(r.s) && r.t); }));
+  const s = (operator, line, how, to = 'B') => calc.bikeRule({ operator, line, from: 'London', to }, how).s;
+  assert.deepEqual([s('SNCF VOYAGEURS', 'TGV Lyria 1', 'up'), s('SNCF VOYAGEURS', 'TGV Lyria 1', 'bag'), s('Eurostar', '', 'up', 'Paris Nord'), s('Eurostar', '', 'up', 'Bruxelles-Midi'), s('SNCF VOYAGEURS', 'TER 1', 'up'), s('SNCF VOYAGEURS', 'TGV INOUI 1', 'up'), s('Compagnie X', '', 'up')], ['no', 'ok', 'no', 'book', 'ok', 'book', 'ask']);
 });

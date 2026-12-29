@@ -1,19 +1,25 @@
 // Hors ligne d'abord. On ne garde que les réponses signées par notre serveur (en-tête X-App),
 // pour qu'un portail Wi-Fi de gare ou d'hôtel ne puisse pas remplacer le carnet.
 // Tout changement de l'interface demande de changer VERSION : les téléphones se mettent alors à jour d'un bloc.
-const VERSION = '2.3';
+const VERSION = '4.0';
 const SHELL = 'tp-shell-v1', DATA = 'tp-data-v1';
 const STATIC = ['app.js', 'map.js', 'calc.js', 'gare.js', 'zip.js', 'app.css', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/maplibre.js', 'vendor/maplibre-worker.js', 'vendor/maplibre.css']
   .map((f) => `/${f}`)
   .concat('/vendor/archivo-latin-wght-normal.woff2');
 
+const OURS = ['app.js', 'map.js', 'calc.js', 'gare.js', 'zip.js', 'app.css'].map((f) => `/${f}`);
+// A deployment takes a minute to reach every server: a phone refuses a mix of two versions and tries again later.
+const same = async (res) => { if (!(await res.clone().text()).includes(`v${VERSION} */`)) throw new Error('version'); };
+
 self.addEventListener('install', (e) => e.waitUntil((async () => {
   const all = await Promise.all(STATIC.map(async (p) => {
     const res = await fetch(p, { cache: 'no-cache' });
     if (!res.ok || !res.headers.get('X-App')) throw new Error(p);
+    if (OURS.includes(p)) await same(res);
     return [p, res];
   }));
   const page = await fetch('/', { cache: 'no-store' });
+  if (page.ok && page.headers.get('X-Voyage-App')) await same(page);
   const c = await caches.open(SHELL);
   await Promise.all(all.map(([p, res]) => c.put(p, res)));
   if (page.ok && page.headers.get('X-App-App')) await c.put('/', page);
@@ -56,9 +62,10 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   let m = {};
   try { m = e.data.json(); } catch {}
-  e.waitUntil(self.registration.showNotification(m.title || 'Voyage', { body: m.body || '', tag: m.tag, icon: '/icon-192.png', lang: 'fr' }));
+  e.waitUntil(self.registration.showNotification(m.title || 'Voyage', { body: m.body || '', tag: m.tag, data: { item: m.item, spot: m.spot }, icon: '/icon-192.png', lang: 'fr' }));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((all) => { const c = all.find((x) => new URL(x.url).pathname.startsWith('/')); if (!c) return self.clients.openWindow('/#n'); c.postMessage({ open: true }); return c.focus(); }));
+  const d = e.notification.data || {};
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((all) => { const c = all.find((x) => new URL(x.url).pathname.startsWith('/')); if (!c) return self.clients.openWindow(d.spot ? `/#n/${d.item}/${d.spot}` : '/#n'); c.postMessage({ open: true, ...d }); return c.focus(); }));
 });

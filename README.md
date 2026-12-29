@@ -33,6 +33,8 @@ The screenshots show a made-up trip.
 - **Three tabs.** Trip: the current step, three or four shortcuts that fit it, then the rest of the day. Map: your journey, and a search to go anywhere. Wallet: tickets and shared expenses.
 - **On board screen**: a speedometer (GPS speed, line limit, top speed) that works offline, but not in tunnels, and the other trains on your line: ahead, behind, and when the next one passes you. Their positions are estimated from timetables and announced delays, except in Finland and Norway, which publish real ones.
 - **Seat reservations** with a reminder to cancel a backup seat bought from Czech Railways.
+- **Pass or tickets**: compares an Interrail Global Pass (including reservation fees) with ordinary tickets, in both classes, for the whole trip. It says when a price is missing and what it would have to be for the pass to win.
+- **Bikes**, assembled or in a bag: what each operator allows, shown on every search result.
 - **CO₂** of the trip compared with flying, weather, calendar, offline map.
 
 ## Coverage
@@ -44,6 +46,8 @@ The screenshots show a made-up trip.
 | Great Britain | Realtime Trains, Transitous | yes, with your own free key | no |
 | Eurostar | Transitous | Eurostar feed | usual order |
 | Germany and others | Transitous | depends on the country | trains shared with Switzerland |
+
+Prices, only where someone publishes them without a key: Switzerland (transport.opendata.ch), Great Britain walk-up fares (BR Fares), SNCF price ranges, RegioJet. Everywhere else you type the price you see. Pass prices, reservation fees and bike rules are written in `public/calc.js` (late 2026) and need a yearly update.
 
 Metros: Transport for London (live, with platforms and disruptions), Transitous elsewhere (live in Paris, mostly timetables in Germany). Nothing for the Glasgow Subway yet.
 

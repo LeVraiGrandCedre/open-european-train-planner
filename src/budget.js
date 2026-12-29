@@ -5,6 +5,8 @@ export const LIMITS = {
   rtt: { name: 'Trains britanniques', max: 80, per: HOUR }, // vraie limite : 100 par heure et 10 par minute
   ch: { name: 'Horaires suisses', max: 400, per: HOUR }, // pas de chiffre publié, usage raisonnable demandé
   eu: { name: 'Horaires européens', max: 500, per: HOUR }, // idem
+  gb: { name: 'Prix britanniques', max: 8, per: HOUR }, // quelques dizaines d'appels puis quelques-uns par heure, d'après leur mode d'emploi
+  prix: { name: 'Prix des billets', max: 60, per: HOUR },
   cf: { name: 'Serveur', max: 60000, per: 24 * HOUR }, // vraie limite : 100 000 requêtes par jour pour tout le site
 };
 export const SHARE = { owner: 1, partner: 0.85 };

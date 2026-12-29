@@ -11,6 +11,7 @@ import { getLive, rameOf } from './notify.js';
 import { wind, around } from './clock.js';
 import { gates } from '../public/calc.js';
 import { metro, inLondon } from './metro.js';
+import { fare } from './fares.js';
 import { places, routes, walk, shape, nearby, leaveBy, trainInfo, COORD } from './routes.js';
 import { listCosts, saveCost, rates, lastRates } from './costs.js';
 import { skyAt } from './weather.js';
@@ -22,7 +23,7 @@ const COOKIE = 'tp_s';
 const DAYS = 45;
 const MAX_UPLOAD = 25 * 1024 * 1024;
 const TYPES = /^(application\/pdf|image\/(png|jpeg|webp))$/;
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tiles.openfreemap.org; worker-src 'self' blob:; manifest-src 'self'; frame-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tiles.openfreemap.org https://fr.wikipedia.org https://en.wikipedia.org; worker-src 'self' blob:; manifest-src 'self'; frame-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 const H = (extra = {}) => baseHeaders({ 'X-App': '1', 'Permissions-Policy': 'geolocation=(self), camera=(), microphone=()', ...extra });
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: H({ 'Content-Type': 'application/json; charset=utf-8' }) });
@@ -129,7 +130,7 @@ export async function handle(request, env, ctx) {
   }
 
   // ---- droits. Outils : toute personne connectée. Lecture : rôle sur ce voyage. Le reste : propriétaire.
-  const TOOLS = /^(places|routes|way|shape|near|metro|trains|train|sky|quota)$/, READ = /^(me|(live|board|stops|rame)\/[\w-]{1,60})$/, SELF = /^(push|trips|trips\/[a-z0-9]+|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|wipe)$/;
+  const TOOLS = /^(places|routes|way|shape|near|metro|trains|train|sky|quota|fare)$/, READ = /^(me|(live|board|stops|rame)\/[\w-]{1,60})$/, SELF = /^(push|trips|trips\/[a-z0-9]+|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|wipe)$/;
   const t = url.searchParams.get('t') || 'main';
   if (!TRIP.test(t)) return fail('Introuvable', 404);
   const role = await roleOf(env, t, who, full);
@@ -212,6 +213,14 @@ export async function handle(request, env, ctx) {
     try { return json(await places(q, COORD.test(near || '') ? near : null)); } catch (e) { console.error('lieux', e.message); return fail('Recherche indisponible', 502); }
   }
   if (path === '/api/quota' && method === 'GET') return json(await usage(env, who));
+  if (path === '/api/fare' && method === 'GET') {
+    const g = (k, re) => { const x = url.searchParams.get(k) || ''; return re.test(x) ? x : ''; }, pair = (k) => { const x = g(k, COORD); return x ? x.split(',').map(Number) : null; };
+    const q = { a: pair('a'), b: pair('b'), day: g('day', /^20\d\d-\d\d-\d\d$/), time: g('time', /^\d\d:\d\d$/), op: (url.searchParams.get('op') || '').slice(0, 60), line: (url.searchParams.get('line') || '').slice(0, 40), crs: g('crs', /^[A-Z]{3}$/), crsTo: g('crsTo', /^[A-Z]{3}$/), uic: g('uic', /^85\d{5}$/), uicTo: g('uicTo', /^85\d{5}$/) };
+    if (!q.a || !q.b || !q.day || !q.time) return fail('Trajet invalide');
+    if (!(await hit(env, `prix:${who}`, 120, 3600))) return fail('Réessaie plus tard', 429);
+    const [price, fx] = await Promise.all([fare(q, { get: (k) => getKv(env, k), set: (k, v) => setKv(env, k, v), take: (k) => spend(env, who, k === 'gb' ? 'gb' : 'prix') }), lastRates(env)]);
+    return json({ price, fx: { EUR: fx.EUR, GBP: fx.GBP } });
+  }
   if (path === '/api/sky' && method === 'GET') {
     const at = url.searchParams.get('at') || '';
     if (!COORD.test(at)) return fail('Lieu invalide');

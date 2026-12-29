@@ -241,7 +241,7 @@ export function eve(items, now) {
 export function spotNotes(item, live, track, now) {
   if (!item.spots?.length || !track?.line || !item.stop || (sure(live) && live.cancelled)) return [];
   const { dep, arr } = lateOf(live); if (now < +new Date(item.start) + dep * MIN) return [];
-  return spotsAlong(item, track, dep, arr).filter((s) => s.off < 25 && s.at > now && s.at - now <= 5 * MIN).flatMap((s) => (s.who || []).map((only) => ({ key: `${item.id}:lieu:${s.id}`, only, title: s.side ? `${s.n}, à ${s.side}` : s.n, body: `Dans ${Math.max(1, Math.round((s.at - now) / MIN))} min${s.side ? ', dans le sens de la marche' : ''}` })));
+  return spotsAlong(item, track, dep, arr).filter((s) => s.off < 25 && s.at > now && s.at - now <= 5 * MIN).flatMap((s) => (s.who || []).map((only) => ({ key: `${item.id}:lieu:${s.id}`, spot: s.id, only, title: s.side ? `${s.n}, à ${s.side}` : s.n, body: `Dans ${Math.max(1, Math.round((s.at - now) / MIN))} min${s.side ? ', dans le sens de la marche' : ''}` })));
 }
 // Arrivée dans une ville : l'heure d'ici, le temps qu'il fait, la monnaie, et la suite. Au bout du voyage : le bilan. Fonction pure.
 const GLYPH = [[/thunder/, 'orage'], [/snow|sleet/, 'neige'], [/rain/, 'pluie'], [/fog/, 'brouillard'], [/clearsky|fair/, 'ciel clair'], [/partly/, 'éclaircies'], [/cloudy/, 'nuages']];
@@ -264,6 +264,7 @@ export function welcome(item, next, live, now, { sky, fx, trains = [] } = {}) {
 async function tidy(env, now) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM tp_kv WHERE k LIKE 'live:%' AND json_extract(v, '$.at') < ?").bind(now - 2 * 864e5),
+    env.DB.prepare("DELETE FROM tp_kv WHERE k LIKE 'fare:%' AND json_extract(v, '$.at') < ?").bind(now - 60 * 864e5),
     env.DB.prepare('DELETE FROM tp_sessions WHERE expires_at < ?').bind(Math.floor(now / 1000)),
     env.DB.prepare('DELETE FROM tp_sent WHERE at < ?').bind(now - 30 * 864e5),
   ]);
@@ -301,7 +302,7 @@ async function pass(env, t, trip, subs, now, who = 'owner') {
     await Promise.allSettled(subs.filter((s) => !m.only || s.who === m.only).map((s) => {
       const p = m.seat && item.seats?.[s.who], sector = p && m.key.endsWith(':15') && cars?.find((c) => c.n === String(p.coach))?.s;
       const seat = p ? ` · ${sector ? `Secteur ${sector}, voiture` : 'Voiture'} ${p.coach}, ${p.room ? `cabine ${p.room}` : `place ${p.seat}`}` : '';
-      return send(env, s, { title: m.title, body: m.body + seat, tag: m.key, item: item?.id });
+      return send(env, s, { title: m.title, body: m.body + seat, tag: m.key, item: item?.id, spot: m.spot });
     }));
   };
   const bases = {};
