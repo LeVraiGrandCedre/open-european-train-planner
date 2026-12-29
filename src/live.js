@@ -225,8 +225,9 @@ export async function liveFor(item, ukKey, store) {
     const s = ((await res.json()).services || []).find((x) => x.temporalData?.[kind]?.scheduleAdvertised?.slice(11, 16) === local.slice(11));
     if (!s) return { unknown: true };
     const { platform, delay, cancelled } = ukTime(s, kind);
-    const uid = s.scheduleMetadata?.uniqueIdentity || null;
-    return enroute ? { enroute, uid, arrPlatform: platform, arrDelay: delay, cancelled } : { uid, platform, depDelay: delay, cancelled };
+    // Le nombre de voitures est ouvert ; le détail de la rame (Know Your Train) demande un accès payant et l'accord de la compagnie.
+    const uid = s.scheduleMetadata?.uniqueIdentity || null, cars = Number(s.locationMetadata?.numberOfVehicles) || undefined;
+    return { ...(enroute ? { enroute, uid, arrPlatform: platform, arrDelay: delay, cancelled } : { uid, platform, depDelay: delay, cancelled }), ...(cars ? { cars } : {}) };
   }
   return { none: true };
 }

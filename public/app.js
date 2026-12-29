@@ -1,4 +1,4 @@
-/* v5.0 */
+/* v5.1 */
 import { unzip } from '/zip.js';
 import * as carte from '/map.js';
 import { plan, gareOf } from '/gare.js';
@@ -570,6 +570,11 @@ function sheetMap(track, load) {
   setTimeout(async () => { try { await draw(load ? await load() : [Object.assign([...track.line], { walk: track.legs?.every((l) => l.mode === 'walk') })]); } catch { host.remove(); } }, 0);
   return host;
 }
+// Rame britannique : combien de voitures si on le sait, et le dessin de la rame chez Realtime Trains.
+function unitRow(i) {
+  const d = good(i), [, id, date] = String(d?.uid || '').match(/^gb-nr:(\w+):(\d{4}-\d\d-\d\d)$/) || [];
+  return id && act('coach', d.cars ? `${d.cars} voiture${d.cars > 1 ? 's' : ''}` : 'Voir la rame', { href: `https://www.realtimetrains.co.uk/service/gb-nr:${id}/${date}/detailed`, target: '_blank', rel: 'noopener noreferrer' });
+}
 // ---- changements d'un trajet en plusieurs trains
 const lineName = (l) => [l.line || l.operator, l.headsign && `vers ${l.headsign}`].filter(Boolean).join(' ');
 const changesOf = (i) => { const r = (i.legs || []).filter((l) => l.mode !== 'walk'), v = good(i)?.legs || []; return r.slice(1).map((l, n) => ({ late: v[n]?.arr, on: legLate(r, n + 1, v[n + 1]?.dep), off: !!v[n + 1]?.cancelled, name: l.from, at: l.a, arr: hm(r[n].stop), dep: hm(l.start), min: Math.round((new Date(l.start) - new Date(r[n].stop)) / MIN) + legLate(r, n + 1, v[n + 1]?.dep) - (v[n]?.arr || 0), out: v[n]?.arrPlatform || r[n].arrPlatform, quay: v[n + 1]?.platform || l.platform, line: lineName(l), arrAt: +new Date(r[n].stop), stop: +new Date(l.start) })); };
@@ -866,6 +871,7 @@ function details(i) {
       i.type === 'train' && i.stop && (!me.viewer || i.spots?.length > 0) && act('eye', i.spots?.length ? `Repères (${i.spots.length})` : 'Repères sur la ligne', { onclick: () => spotSheet(i.id) }),
       t?.p && act('find', 'Trajet jusqu’ici', { onclick: () => { search.to = { name: t.name, lat: t.p[0], lon: t.p[1] }; search.from = null; back(); go('go'); find(); } }),
       i.legs && i.legs.length > 1 && act('route', 'Correspondances', { onclick: () => sheet('Correspondances', legsView(i.legs)) }),
+      unitRow(i),
       known && act('board', `Départs à ${i.live.type === 'ch' ? i.live.from.split(' ')[0] : i.from}`, { onclick: () => board(i) }),
       known && !ride && act('route', 'Arrêts du train', { onclick: () => stops(i) }),
       h('details', { class: 'more' }, h('summary', {}, icon('more'), h('span', {}, 'Plus')), h('div', { class: 'menu' },

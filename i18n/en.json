@@ -784,5 +784,7 @@
  "Limites des services": "Service limits",
  "Départs ici": "Departures here",
  "Prix officiel, sans frais": "Official price, no fees",
- "60 étapes au maximum": "60 steps at most"
+ "60 étapes au maximum": "60 steps at most",
+ "Voir la rame": "See the train",
+ "{0} voiture{1}": "{0} car{1}"
 }
