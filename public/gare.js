@@ -1,4 +1,4 @@
-/* v5.5 */
+/* v5.6 */
 // Plan de gare : un SVG par gare (données OpenStreetMap), étages, zoom à deux doigts, quai en évidence.
 import { vector } from './calc.js';
 // Nom lu dans les horaires, et position. King's Cross et St Pancras se touchent : le nom passe avant.

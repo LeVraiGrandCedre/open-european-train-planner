@@ -8,7 +8,7 @@ import * as calc from '../public/calc.js';
 import * as carbone from '../public/carbone.js';
 import { onPlan } from '../public/gare.js';
 import { unzip } from '../public/zip.js';
-import { local, thin, latest, trainCard } from '../src/routes.js';
+import { local, thin, latest, trainCard, STATION } from '../src/routes.js';
 import { fields, matchTrip } from '../src/live.js';
 import { leaveNotes, resNotes, plan, eve, clock, legsToTrace } from '../src/notify.js';
 import { daily, zoneOf } from '../src/weather.js';
@@ -538,4 +538,8 @@ test('CO2 : énergie, pays, double emploi', () => {
   assert.ok(g(T('IC', [52.23, 21], [50.06, 19.94])) > 8 * g(T('IC', [48.85, 2.35], [45.76, 4.85]))); assert.equal(Object.keys(carbone.GRID).join(), Object.keys(carbone.LAND).join());
   const two = T('Trajet', [50.84, 4.34], [48.85, 2.35], { legs: [{ mode: 'train', operator: 'SNCB', a: [50.84, 4.34], b: [50.63, 3.07] }, { mode: 'coach', operator: 'x', a: [50.63, 3.07], b: [48.85, 2.35] }] }); assert.deepEqual(Object.keys(two.parts).sort(), ['el', 'road']);
   const I = (id, a, b, custom) => ({ id, type: 'train', custom, start: `2030-01-01T${a}:00Z`, stop: `2030-01-01T${b}:00Z` }), r = carbone.taken([I('p', '16:00', '20:00'), I('m', '12:00', '17:00', true), I('z', '21:00', '22:00')]); assert.deepEqual([r.out.map((i) => i.id), r.off.map((i) => i.id)], [['m', 'z'], ['p']]);
+});
+test('via : les identifiants de gare de toute l’Europe passent, rien d’autre', () => {
+  for (const id of ['gb-national-rail_910GYORK', 'be-sncb_S8814001', 'at-Railway-Current-Reference-Data-2026_Pat:49:1349', 'ch-opentransportdataswiss27_Parentch:1:sloid:5300', 'fr-horaires-sncf_FR::LMU:8d3fa4b0-cb0a-11e8-8bfa-f784c1c7c611:']) assert.ok(STATION.test(id), id);
+  for (const id of ['York', '53.9,-1.1', 'a b_c', 'x_a,y_b', '', `gb_${'x'.repeat(200)}`, '&via=1_2']) assert.ok(!STATION.test(id), id);
 });

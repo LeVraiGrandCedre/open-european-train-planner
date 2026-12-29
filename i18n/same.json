@@ -183,5 +183,7 @@
  "Edge",
  "Firefox",
  "Chrome",
- "Safari"
+ "Safari",
+ "Via",
+ ".ask-go + .panel"
 ]

@@ -6,14 +6,14 @@
 import { cookie, setCookie, ipKey, hit, sha256, safeEqual } from './auth.js';
 import { baseHeaders, page, esc } from './pages.js';
 import { PEOPLE, VIEWERS, schema, loadPeople, addMember, removeMember, mailTaken, getKv, setKv, getJson, hashCode, findPerson, newAccess, openSession, readWho, closeSession, putFile, getFile, wipe, TRIP, kk, known, nameOf, getTrip, roleOf, listTrips, ownerOf, membersOf, saveMembers, LEVELS, sessionsOf, dropSessions, tokenId } from './store.js';
-import { rttOk, nreOk, boardFor, stopsFor, officialAt } from './live.js';
+import { formations, rttOk, nreOk, boardFor, stopsFor, officialAt } from './live.js';
 import { direct, hasDirect } from './pays.js';
 import { getLive, rameOf } from './notify.js';
 import { wind, around } from './clock.js';
 import { gates } from '../public/calc.js';
 import { metro, inLondon } from './metro.js';
 import { fare } from './fares.js';
-import { places, routes, walk, shape, nearby, leaveBy, trainInfo, COORD } from './routes.js';
+import { places, stations, STATION, routes, walk, shape, nearby, leaveBy, trainInfo, COORD } from './routes.js';
 import { listCosts, saveCost, rates, lastRates } from './costs.js';
 import { skyAt } from './weather.js';
 import { setSite } from './config.js';
@@ -48,6 +48,20 @@ function setup(env, msg) {
 <label for="setup">Code d’installation (SETUP_CODE)</label><input id="setup" name="setup" type="password" autocomplete="off" maxlength="200" required>
 <button type="submit">Continuer</button>${msg ? `<div class="err">${esc(msg)}</div>` : ''}</form>` : '<div class="box"><h1>Installation.</h1><p>Définis d’abord un code d’installation : npx wrangler secret put SETUP_CODE</p></div>';
   return page('Installation', inner, { extraHeaders: { 'X-App': '1' } });
+}
+
+// Départs officiels d'une gare autour d'un train, gardés un moment pour ménager la source.
+async function official(env, k, leg, key, store, ttl = 90000) {
+  const id = `live:off:${k}:${leg.start.slice(0, 15)}`, old = await getJson(env, id);
+  if (old && Date.now() - old.at < ttl) return old.data;
+  const rows = await officialAt(leg, key, store);
+  await setKv(env, id, JSON.stringify({ at: Date.now(), data: rows }));
+  return rows;
+}
+// Le même train dans cette liste : même heure, et même direction si deux trains partent ensemble.
+function rowOf(rows, l) {
+  const same = rows.filter((r) => r.time === l.start.slice(11, 16)), word = (x) => String(x || '').toLowerCase().split(/[ ,(/-]/)[0];
+  return same.length > 1 ? same.find((x) => word(x.to) === word(l.headsign)) || same.find((x) => x.platform === l.platform) || same[0] : same[0];
 }
 
 async function shell(env, request) {
@@ -132,7 +146,7 @@ export async function handle(request, env, ctx) {
   }
 
   // ---- droits. Outils : toute personne connectée. Lecture : rôle sur ce voyage. Le reste : propriétaire.
-  const TOOLS = /^(places|routes|way|shape|near|metro|trains|train|sky|quota|fare)$/, READ = /^(me|(live|board|stops|rame)\/[\w-]{1,60})$/, SELF = /^(push|sessions|sessions\/[a-f0-9]{16}|trips|trips\/[a-z0-9]+(\/leave)?|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|nre|wipe)$/;
+  const TOOLS = /^(places|routes|wagons|way|shape|near|metro|trains|train|sky|quota|fare)$/, READ = /^(me|(live|board|stops|rame)\/[\w-]{1,60})$/, SELF = /^(push|sessions|sessions\/[a-f0-9]{16}|trips|trips\/[a-z0-9]+(\/leave)?|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|nre|wipe)$/;
   const t = url.searchParams.get('t') || 'main';
   if (!TRIP.test(t)) return fail('Introuvable', 404);
   const role = await roleOf(env, t, who, full);
@@ -217,7 +231,7 @@ export async function handle(request, env, ctx) {
     if (q.length < 2) return json([]);
     if (!(await hit(env, `app:lieux:${who}`, 300, 3600))) return fail('Trop de recherches, réessaie plus tard', 429);
     if (!(await spend(env, who, 'eu'))) return fail(FULL, 429);
-    try { return json(await places(q, COORD.test(near || '') ? near : null)); } catch (e) { console.error('lieux', e.message); return fail('Recherche indisponible', 502); }
+    try { return json(await (url.searchParams.get('stop') === '1' ? stations : places)(q, COORD.test(near || '') ? near : null)); } catch (e) { console.error('lieux', e.message); return fail('Recherche indisponible', 502); }
   }
   if (path === '/api/quota' && method === 'GET') return json(await usage(env, who));
   if (path === '/api/fare' && method === 'GET') {
@@ -243,11 +257,12 @@ export async function handle(request, env, ctx) {
   }
   if (path === '/api/routes' && method === 'GET') {
     const g = (k) => url.searchParams.get(k) || '', time = new Date(g('time') || Date.now());
-    if (!COORD.test(g('from')) || !COORD.test(g('to')) || Number.isNaN(+time)) return fail('Trajet invalide');
+    if (!COORD.test(g('from')) || !COORD.test(g('to')) || Number.isNaN(+time) || (g('via') && !STATION.test(g('via')))) return fail('Trajet invalide');
+    const stay = Math.min(720, Math.max(0, Math.round(Number(g('stay')) || 0)));
     if (!(await hit(env, `app:trajets:${who}`, 90, 3600))) return fail('Trop de recherches, réessaie plus tard', 429);
     if (!(await spend(env, who, 'eu'))) return fail(FULL, 429);
     let list;
-    try { list = await routes(g('from'), g('to'), time.toISOString(), g('arrive') === '1', g('coach') === '1'); } catch (e) { console.error('trajets', e.message); return fail('Calculateur indisponible', 502); }
+    try { list = await routes(g('from'), g('to'), time.toISOString(), g('arrive') === '1', g('coach') === '1', g('via'), stay); } catch (e) { console.error('trajets', e.message); return fail('Calculateur indisponible', 502); }
     // Contrôle auprès de la source officielle du pays (Realtime Trains, horaire suisse) : le train circule-t-il vraiment ce jour-là ?
     // Au plus trois gares par recherche ; un train absent est signalé, jamais présenté comme sûr.
     const key = await getKv(env, 'ukkey'), store = { get: (x) => getKv(env, x), set: (x, v) => setKv(env, x, v), take: (id) => spend(env, who, id) };
@@ -260,15 +275,11 @@ export async function handle(request, env, ctx) {
     await Promise.all([...groups].slice(0, 3).map(async ([k, legs]) => {
       legs.sort((a, b) => a.start.localeCompare(b.start));
       try {
-        const id = `live:off:${k}:${legs[0].start.slice(0, 15)}`, old = await getJson(env, id);
-        const rows = old && Date.now() - old.at < 90000 ? old.data : await officialAt(legs[0], key, store);
-        if (rows !== old?.data) await setKv(env, id, JSON.stringify({ at: Date.now(), data: rows }));
+        const rows = await official(env, k, legs[0], key, store);
         const last = legs[0].start.slice(0, 11) + (rows.at(-1)?.time || '00:00');
         for (const l of legs) {
-          const same = rows.filter((r) => r.time === l.start.slice(11, 16));
-          const word = (x) => String(x || '').toLowerCase().split(/[ ,(/-]/)[0];
-          const r = same.length > 1 ? same.find((x) => word(x.to) === word(l.headsign)) || same.find((x) => x.platform === l.platform) || same[0] : same[0];
-          if (r) Object.assign(l, { checked: true, platform: r.platform || l.platform, depDelay: r.future ? null : r.delay ?? l.depDelay, cancelled: r.cancelled });
+          const r = rowOf(rows, l);
+          if (r) Object.assign(l, { checked: true, platform: r.platform || l.platform, depDelay: r.future ? null : r.delay ?? l.depDelay, cancelled: r.cancelled, cars: r.cars, uid: r.uid });
           else if (l.start.slice(0, 16) <= last) l.checked = false;
         }
       } catch (e) { console.error('contrôle', k, e.message); }
@@ -277,6 +288,34 @@ export async function handle(request, env, ctx) {
     const soon = [...new Map(list.flatMap((i) => i.legs).filter((l) => hasDirect(l) && new Date(l.start) - Date.now() < 3 * 3600e3).map((l) => [`${l.operator}${l.line}${l.start}${l.to}`, l])).values()].slice(0, 6);
     if (soon.length && (await spend(env, who, 'eu', soon.length))) await Promise.all(soon.map(async (l) => { const d = await direct(l); if (d) for (const x of list.flatMap((i) => i.legs)) if (x.start === l.start && x.line === l.line && x.operator === l.operator && x.to === l.to) Object.assign(x, { platform: d.platform || x.platform, arrPlatform: d.arrPlatform || x.arrPlatform, depDelay: d.dep ?? x.depDelay, arrDelay: d.arr ?? x.arrDelay, cancelled: d.cancelled, checked: true }); }));
     return json(list);
+  }
+
+  // Voitures d'un train cherché, à l'ouverture de sa fiche : la rame du jour si elle est publiée, sinon celle du même train la dernière fois qu'il a roulé.
+  if (path === '/api/wagons' && method === 'GET') {
+    const g = (k) => (url.searchParams.get(k) || '').slice(0, 80), l = { mode: 'train', line: g('line'), operator: g('operator'), headsign: g('headsign'), from: g('from'), to: g('to'), start: g('start').slice(0, 25), crs: /^[A-Z]{3}$/.test(g('crs')) ? g('crs') : null, crsTo: /^[A-Z]{3}$/.test(g('crsTo')) ? g('crsTo') : null, ch: g('ch') === '1' };
+    const wait = Date.parse(l.start) - Date.now();
+    if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d[+-]\d\d:\d\d$/.test(l.start) || !(Math.abs(wait) < 60 * 864e5) || !l.from || !l.to) return fail('Trajet invalide');
+    if (!(await hit(env, `app:rames:${who}`, 60, 3600))) return fail('Trop de recherches, réessaie plus tard', 429);
+    const id = `live:wag:${(await sha256(JSON.stringify(l))).slice(0, 24)}`, old = await getJson(env, id);
+    if (old && Date.now() - old.at < (old.data ? 20 : 5) * 60000) return json(old.data);
+    const store = { get: (x) => getKv(env, x), set: (x, v) => setKv(env, x, v), take: (x) => spend(env, who, x) };
+    let data = null;
+    try {
+      // National Rail se compte tout seul ; les autres sources, ici.
+      const gb = !!l.crs, nre = gb && l.crsTo ? await getKv(env, 'nrekey') : null;
+      if (wait < 24 * 3600e3 && wait > -3600e3 && (gb ? nre : await spend(env, who, l.ch ? 'ch' : 'eu'))) { const x = (await formations({ legs: [l] }, nre, store)).find((y) => y.cars || y.count); if (x) data = { cars: x.cars || null, count: x.count || x.cars.length, loose: !!x.loose }; }
+      const key = !data && gb && (await getKv(env, 'ukkey'));
+      if (key) {
+        const at = (n) => new Date(Date.parse(`${l.start.slice(0, 16)}Z`) - n * 864e5).toISOString().slice(0, 16) + l.start.slice(16), back = Math.max(0, Math.ceil(wait / 864e5));
+        for (const n of [...new Set([0, back])]) {
+          if (n > 7 || (!n && wait > 36 * 3600e3)) continue;
+          const leg = { ...l, start: at(n) }, r = rowOf(await official(env, l.crs, leg, key, store, 20 * 60000), leg);
+          if (r?.cars) { data = { count: r.cars, uid: n ? undefined : r.uid, ...(n ? { day: leg.start.slice(0, 10) } : {}) }; break; }
+        }
+      }
+    } catch (e) { console.error('voitures', e.message); return fail('Composition indisponible', 502); }
+    await setKv(env, id, JSON.stringify({ at: Date.now(), data }));
+    return json(data);
   }
 
   // Chemin à pied depuis ma position, et tracé d'un trajet cherché.

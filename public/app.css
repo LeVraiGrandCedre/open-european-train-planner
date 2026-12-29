@@ -1,4 +1,4 @@
-/* v5.5 */
+/* v5.6 */
 @font-face{font-family:Archivo;src:url(/vendor/archivo-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
 @property --c{syntax:'<color>';inherits:true;initial-value:#111111}
 /* ================= RÉGLAGES : tout l'aspect du carnet se change ici, une seule fois.
@@ -320,3 +320,6 @@ details.more{display:block!important;min-height:0!important}.more summary{displa
 .bcard{display:block;width:100%;text-align:left;background:var(--alt);border-radius:var(--r-l);padding:1.1rem;margin-bottom:.8rem;font-weight:400;line-height:1.3}.bcard .bh{display:flex;align-items:center;gap:.6rem;font-weight:600}.bcard .bh .i:last-child{margin-left:auto}.bcard .big{display:block;font-size:3rem;font-weight:600;letter-spacing:-.04em;line-height:1.15;margin-top:.3rem}.bcard .strip{margin-top:.9rem}.bcard .jauge{background:var(--white)}.keys{display:flex;flex-wrap:wrap;gap:.3rem 1.1rem;margin-top:.6rem;font-size:var(--f-m);color:var(--soft)}.keys span{display:flex;align-items:center;gap:.4rem}.keys i{width:9px;height:9px;border-radius:50%}
 .bcard.pday>b{display:block;margin-top:.5rem;font-size:var(--f-3)}.bcard .pdots i{background:var(--edge)}.bcard .pdots .used{background:var(--green);opacity:1}.bcard .pdots .must{background:var(--green);opacity:.45}.bcard .pdots .bonus{background:var(--yellow)}.bcard .pdots .free{background:none;box-shadow:inset 0 0 0 2px var(--edge)}
 .bstats{display:grid;grid-template-columns:1.6fr 1fr 1fr;gap:.8rem;margin-bottom:.8rem}.bstats p{background:var(--alt);border-radius:var(--r-l);padding:.9rem 1rem}.bstats b{display:block;font-size:var(--f-4);font-weight:600;white-space:nowrap}.bstats span{color:var(--soft);font-size:var(--f-m)}
+/* via et voitures */
+.opts select{min-height:44px;margin:0;padding:0 .8rem;border:0;border-radius:var(--r-s);background:rgba(255,255,255,.16);color:var(--white);font-weight:500;width:auto}.opts select option{color:var(--ink)}
+.wag{margin:.35rem 0}.wag>a,.wag>p{display:flex;align-items:center;gap:.5rem;margin:0;min-height:32px;color:var(--ink);text-decoration:none;font-size:var(--f-n);font-weight:500}.wag>a span,.wag>p span{flex:1}.wag .i{width:20px;height:20px;flex:none;color:var(--soft)}.wag .consist{margin:.5rem 0 .8rem}

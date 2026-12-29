@@ -37,6 +37,8 @@ The screenshots show a made-up trip.
 - **Bikes**, assembled or in a bag: what each operator allows, shown on every search result.
 - **People and access**: invite someone to a trip and choose what they can do: view, or add their own steps. Tickets, codes and expenses stay with the organisers.
 - **Summary tab**: CO₂ of each journey by energy (electric or diesel) and by the electricity of each country crossed, compared with flying, plus shared expenses.
+- **Via**: force a station on the way, just passing through or with time to spend there.
+- **Coaches** on search results: how many, and first or second class when the source says so.
 - **Swipe** a search result right to add it to the trip. Swipe a step left to act on it or remove it.
 - **Stations**: the surroundings on a live map with bus stops, platform plans where OpenStreetMap has them, and departures.
 - **Devices**: see where you are signed in and sign out remotely.

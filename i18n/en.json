@@ -941,5 +941,19 @@
  "parcourus": "travelled",
  "pays": "countries",
  "Trajets de plus de {0} km seulement.{1}": "Only journeys over {0} km.{1}",
- "{0} trajet{1}": "{0} journey{1}"
+ "{0} trajet{1}": "{0} journey{1}",
+ "Passer par": "Go via",
+ "Ne plus passer par {0}": "No longer go via {0}",
+ "+ Via": "+ Via",
+ "Temps à {0}": "Time in {0}",
+ "Juste passer": "Just pass through",
+ "{0} sur place": "{0} there",
+ "Aucun trajet par {0}.": "No journey via {0}.",
+ "Voir les voitures": "See the cars",
+ "Voitures pas encore publiées": "Cars not published yet",
+ "Voitures : recherche…": "Cars: searching…",
+ "aujourd’hui": "today",
+ "hier": "yesterday",
+ "le {0}": "on {0}",
+ " {0} à la même heure": " {0} at the same time"
 }

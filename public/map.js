@@ -1,4 +1,4 @@
-/* v5.5 */
+/* v5.6 */
 // Carte OpenStreetMap (OpenFreeMap, sans clé) dessinée avec MapLibre, aux couleurs du site.
 // Chaque morceau de carte vu ou téléchargé est gardé sur le téléphone.
 const OFM = 'https://tiles.openfreemap.org';

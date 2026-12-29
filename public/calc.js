@@ -1,4 +1,4 @@
-/* v5.5 */
+/* v5.6 */
 // Calculs du carnet, sans page ni réseau : les mêmes fonctions sont vérifiées par tools/tests-voyage.
 // ================= RÉGLAGES de comportement. Une valeur change ici, tout le carnet et le serveur suivent.
 export const SET = {

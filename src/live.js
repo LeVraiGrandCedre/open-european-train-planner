@@ -135,6 +135,7 @@ function ukTime(s, kind) {
   return {
     time: t.scheduleAdvertised?.slice(11, 16) || null, platform: p.actual || p.forecast || p.planned || null, cancelled: !!t.isCancelled,
     delay: t.realtimeAdvertisedLateness ?? (seen && t.scheduleAdvertised ? Math.round((new Date(seen) - new Date(t.scheduleAdvertised)) / 60e3) : null),
+    cars: Number(s.locationMetadata?.numberOfVehicles) || undefined, uid: s.scheduleMetadata?.uniqueIdentity || undefined,
   };
 }
 const place = (list) => (list || []).map((x) => x.location?.description).filter(Boolean).join(' / ');

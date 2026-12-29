@@ -57,9 +57,18 @@ function leg(l, tz) {
     a: [l.from.lat, l.from.lon], b: [l.to.lat, l.to.lon], crs: /^gb-/.test(l.from.stopId || '') && /^[A-Z]{3}$/.test(l.from.stopCode || '') ? l.from.stopCode : null, ch: /^ch-/.test(l.from.stopId || ''), chTo: /^ch-/.test(l.to.stopId || ''), uic: uic(l.from.stopId), uicTo: uic(l.to.stopId), url: /^https?:/.test(l.agencyUrl || '') ? l.agencyUrl.slice(0, 120) : undefined, crsTo: /^gb-/.test(l.to.stopId || '') && /^[A-Z]{3}$/.test(l.to.stopCode || '') ? l.to.stopCode : null, dist: l.distance ? Math.round(l.distance) : null,
   };
 }
+// Gares où l'on peut demander à passer, avec leur identifiant : seulement celles qui voient des trains.
+export async function stations(q, near) {
+  const seen = new Set();
+  return (await ask('/v1/geocode', { text: q, language: 'fr', type: 'STOP', ...(near ? { place: near, placeBias: '3' } : {}) }, 86400))
+    .filter((x) => x.id && EUROPE.test(x.country || '') && (x.modes || []).some((m) => /RAIL|LONG_DISTANCE|SUBURBAN/.test(m)) && !seen.has(x.name.toLowerCase()) && seen.add(x.name.toLowerCase()))
+    .slice(0, 7).map((x) => ({ id: x.id, name: clean(x.name), area: (x.areas || []).find((a) => a.default)?.name || '', stop: true, lat: x.lat, lon: x.lon }));
+}
+export const STATION = /^[\w.-]{2,120}_[^\s,]{1,120}$/;
 // coach=false : sans les cars longue distance (le pass Interrail couvre les trains).
-export async function routes(from, to, time, arrive, coach) {
-  const data = await ask('/v5/plan', { fromPlace: from, toPlace: to, time, numItineraries: '8', language: 'fr', ...FEET, ...(arrive ? { arriveBy: 'true' } : {}), ...(coach ? {} : { transitModes: 'RAIL,SUBWAY,TRAM,BUS,FERRY' }) }, 60);
+// via : gare imposée, et minutes sur place ; à 0, rester dans le même train compte aussi.
+export async function routes(from, to, time, arrive, coach, via, stay = 0) {
+  const data = await ask('/v5/plan', { fromPlace: from, toPlace: to, time, numItineraries: '8', language: 'fr', ...FEET, ...(via ? { via, ...(stay ? { viaMinimumStay: String(stay) } : {}) } : {}), ...(arrive ? { arriveBy: 'true' } : {}), ...(coach ? {} : { transitModes: 'RAIL,SUBWAY,TRAM,BUS,FERRY' }) }, 60);
   return (data.itineraries || []).slice(0, 12).map((i) => {
     const tz = i.legs.find((l) => l.from.tz)?.from.tz;
     // Les marches de moins d'une minute aux extrémités n'apprennent rien.

@@ -1,4 +1,4 @@
-/* v5.5 */
+/* v5.6 */
 import { unzip } from '/zip.js';
 import * as carte from '/map.js';
 import { plan, gareOf } from '/gare.js';
@@ -1117,7 +1117,7 @@ function calendar() {
 }
 
 // ---- trajets
-const search = { from: null, to: null, when: '', coach: false, list: null, error: '', more: null };
+const search = { from: null, via: null, stay: 0, to: null, when: '', coach: false, list: null, error: '', more: null };
 const MODE = { train: 'Train', metro: 'Métro', tram: 'Tram', bus: 'Bus', coach: 'Autocar', walk: 'À pied', other: 'Trajet' };
 const modeIcon = (m) => icon({ train: 'train', metro: 'metro', tram: 'train', bus: 'coach', coach: 'coach', walk: 'walk' }[m] || 'route');
 const mins = (l) => Math.round((new Date(l.stop) - new Date(l.start)) / MIN);
@@ -1133,32 +1133,32 @@ function known() {
 // Choix d'un lieu : ma position, les lieux du voyage, ou n'importe quelle ville, gare ou adresse.
 function pick(which) {
   const box = h('div', { class: 'menu' }), input = h('input', { type: 'search', placeholder: 'Ville, gare, adresse', 'aria-label': 'Lieu', autocomplete: 'off', enterkeyhint: 'search' });
-  const choose = (p) => { search[which] = p; back(); search.list = null; render(); if (search.to) find(); };
-  const show = (list) => box.replaceChildren(...[which === 'from' && !input.value && act('me', 'Ma position', { onclick: () => choose(null) }), ...list.map((p) => h('button', { onclick: () => choose(p) }, icon(p.mine || p.stop ? 'train' : 'plan'), h('span', {}, p.name, p.area && h('small', { class: 'sub' }, p.area))))].filter(Boolean));
+  const choose = (p) => { search[which] = p; if (which === 'via' && !p) search.stay = 0; back(); search.list = null; render(); if (search.to) find(); };
+  const show = (list) => box.replaceChildren(...[which === 'from' && !input.value && act('me', 'Ma position', { onclick: () => choose(null) }), which === 'via' && search.via && !input.value && act('close', `Ne plus passer par ${search.via.name}`, { onclick: () => choose(null) }), ...list.map((p) => h('button', { onclick: () => (which === 'via' && !p.id ? (input.value = p.name, input.oninput(), input.focus()) : choose(p)) }, icon(p.mine || p.stop ? 'train' : 'plan'), h('span', {}, p.name, p.area && h('small', { class: 'sub' }, p.area))))].filter(Boolean));
   let timer = 0, turn = 0;
   input.oninput = () => {
     clearTimeout(timer);
-    const q = input.value.trim().toLowerCase(), mine = known().filter((p) => p.name.toLowerCase().includes(q));
+    const q = input.value.trim().toLowerCase(), mine = known().filter((p) => (which !== 'via' || (p.stop && !q)) && p.name.toLowerCase().includes(q));
     show(q ? mine.slice(0, 3) : mine);
     if (q.length < 2) return void turn++;
     const busy = h('p', { class: 'said', role: 'status' }, 'Recherche…'), n = ++turn; box.append(busy);
     timer = setTimeout(async () => {
-      try { const list = await api(`places?${new URLSearchParams({ q, ...(pos ? { near: pos.map((x) => x.toFixed(2)).join() } : {}) })}`); if (n !== turn) return; const all = [...mine.slice(0, 3), ...list.filter((p) => !mine.slice(0, 3).some((m) => m.name === p.name))]; show(all); if (!all.length) box.append(h('p', { class: 'said' }, 'Aucun lieu trouvé.')); }
+      try { const list = await api(`places?${new URLSearchParams({ q, ...(which === 'via' ? { stop: '1' } : {}), ...(pos ? { near: pos.map((x) => x.toFixed(2)).join() } : {}) })}`); if (n !== turn) return; const all = [...mine.slice(0, 3), ...list.filter((p) => !mine.slice(0, 3).some((m) => m.name === p.name))]; show(all); if (!all.length) box.append(h('p', { class: 'said' }, 'Aucun lieu trouvé.')); }
       catch (e) { if (n === turn) { busy.remove(); box.append(h('p', { class: 'said warn' }, navigator.onLine ? e.message : 'Il faut du réseau pour chercher un nouveau lieu.')); } }
     }, 350);
   };
-  show(known());
-  sheet(which === 'from' ? 'Départ' : 'Arrivée', input, box);
+  show(known().filter((p) => which !== 'via' || p.stop));
+  sheet({ from: 'Départ', via: 'Passer par', to: 'Arrivée' }[which], input, box);
   $('#sheet').classList.add('full'); input.focus();
 }
 search.turn = 0;
 const ask = (from, time, arrive) => {
   const at = (p) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
-  return api(`routes?${new URLSearchParams({ from: at(from), to: at(search.to), time: new Date(time).toISOString(), coach: search.coach ? '1' : '0', ...(arrive ? { arrive: '1' } : {}) })}`);
+  return api(`routes?${new URLSearchParams({ from: at(from), to: at(search.to), time: new Date(time).toISOString(), coach: search.coach ? '1' : '0', ...(search.via ? { via: search.via.id, stay: String(search.stay) } : {}), ...(arrive ? { arrive: '1' } : {}) })}`);
 };
-// D'une gare à une gare, on annonce l'heure des trains, sans la marche jusqu'au quai.
+// D'une gare à une gare, on annonce l'heure des trains, sans la marche jusqu'au quai. Si le train part d'une autre gare, la marche compte.
 function timesOf(r) {
-  const legs = [...r.legs], foot = (l) => l.mode === 'walk' && mins(l) <= 12;
+  const legs = [...r.legs], foot = (l) => l.mode === 'walk' && mins(l) <= 12 && vector(l.a, l.b).km < 0.35;
   let { start, stop } = r;
   if (search.from?.stop && legs.length > 1 && foot(legs[0])) { legs.shift(); start = legs[0].start; }
   if (search.to?.stop && legs.length > 1 && foot(legs.at(-1))) { legs.pop(); stop = legs.at(-1).stop; }
@@ -1179,7 +1179,7 @@ async function more(later) {
 }
 async function find() {
   if (!search.to) return;
-  search.error = ''; search.list = 'wait'; render();
+  clearTimeout(whenTimer); search.asked = search.when; search.error = ''; search.list = 'wait'; render();
   // Position demandée au dernier moment : on lui laisse quelques secondes avant de renoncer.
   if (!search.from && !pos && !posError) { if (!waiting) askPosition(); await new Promise((ok) => { document.addEventListener('position', ok, { once: true }); setTimeout(ok, 8000); }); }
   // Position demandée au dernier moment : on lui laisse quelques secondes avant de renoncer.
@@ -1210,8 +1210,27 @@ function trust(r) {
 // Une couleur par train ou par bus, la même sur la carte et dans la liste.
 const TINT = [1, 2, 3, 4, 5, 6].map((n) => hue(`leg-${n}`));
 const shapeQuery = (legs) => `shape?${new URLSearchParams({ legs: legs.map((l) => [l.mode, ...l.a, ...l.b].map((x) => (typeof x === 'number' ? x.toFixed(5) : x)).join() + `,${new Date(l.start).toISOString()}`).join(';') })}`;
+// Voitures d'un train trouvé : le nombre arrive avec l'horaire, le détail se demande à l'ouverture. Sans source, on se tait.
+const carsText = (n) => `${n} voiture${n > 1 ? 's' : ''}`;
+function wagonBlock(l, rides) {
+  const box = h('div', { class: 'wag' }), out = { target: '_blank', rel: 'noopener noreferrer' }, [, id, date] = String(l.uid || '').match(/^gb-nr:(\w+):(\d{4}-\d\d-\d\d)$/) || [], wait = new Date(l.start) - Date.now();
+  const url = id ? `https://www.realtimetrains.co.uk/service/gb-nr:${id}/${date}/detailed` : wagonPage(l), open = l.crs || ((l.ch || /sncb|nmbs|^vr\b/i.test(l.operator || '')) && wait < 24 * 3600e3);
+  let got = l.cars ? { count: l.cars } : null, second = false, ended = !open || !!(l.cars && wait > 115 * MIN);
+  const draw = () => {
+    const text = got?.count ? `${carsText(got.count)}${got.day ? ` ${got.day === today() ? 'aujourd’hui' : got.day === plus(today(), -1) ? 'hier' : `le ${dayShort(got.day)}`} à la même heure` : ''}` : ended ? (url ? 'Voir les voitures' : open ? 'Voitures pas encore publiées' : '') : 'Voitures : recherche…';
+    const drawn_ = got?.cars && (rames.vu = { list: [{ leg: 0, cars: got.cars, loose: got.loose }] }, rame({ id: 'vu', title: `${l.operator} · ${l.from} → ${l.to}` }));
+    const full = [text, second && got?.count && !got.cars && '2e classe seulement'].filter(Boolean).join(' · ');
+    box.replaceChildren(...[full && (url ? h('a', { href: url, ...out }, icon('coach'), h('span', {}, full), icon('out')) : h('p', {}, icon('coach'), h('span', {}, full))), drawn_].filter(Boolean));
+  };
+  draw();
+  if (!ended) api(`wagons?${new URLSearchParams({ line: l.line || '', operator: l.operator || '', headsign: l.headsign || '', from: l.from, to: l.to, start: l.start, crs: l.crs || '', crsTo: l.crsTo || '', ch: l.ch ? '1' : '' })}`).then((d) => { got = d || got; }).catch(() => {}).finally(() => { ended = true; draw(); });
+  // Aucun billet de 1re vendu sur ce trajet : le train n'en a pas.
+  const b = l.crs && rides.length === 1 && toBuy(rides)[0];
+  if (b) priceOf(b).then((x) => { const p = x?.price; if (p?.src === 'BR Fares' && p.second && !p.first) { second = true; draw(); } }).catch(() => {});
+  return box;
+}
 // Carte et étapes liées : toucher une étape la montre seule, avec ses arrêts ; la retoucher rend tout le trajet.
-function journey(legs, real = legs) {
+function journey(legs, real = legs, wagons = false) {
   const near_ = legs.every((l) => l.a && l.b), rides = legs.filter((l) => l.mode !== 'walk'), tint = (l) => (l.mode === 'walk' ? hue('soft') : TINT[rides.indexOf(l) % TINT.length]);
   let lines = null, on = null;
   const host = near_ && h('div', { class: 'mini big' }), all = h('button', { class: 'whole', hidden: true, onclick: () => pick_(null) }, 'Tout le trajet');
@@ -1220,7 +1239,7 @@ function journey(legs, real = legs) {
     const li = h('li', { class: l.mode }, h('time', {}, hm(r.start), late(r.depDelay)), h('div', { class: 'ico' }, modeIcon(l.mode)),
       l.mode === 'walk' ? h('div', {}, h('p', {}, `${mins(r)} min à pied`)) : h('div', {},
         h('b', {}, r.from, quay(r.platform)), h('button', { class: 'lmid', 'aria-expanded': 'false', onclick: () => pick_(on === n ? null : n) }, h('span', {}, [l.line || l.operator || MODE[l.mode], l.headsign && `vers ${l.headsign}`].filter(Boolean).join(' '), count), host && icon('map')),
-        l.cancelled && h('p', { class: 'warn' }, 'Supprimé'), l.checked === false && h('p', { class: 'warn' }, 'Introuvable dans l’horaire officiel'), stops_,
+        l.cancelled && h('p', { class: 'warn' }, 'Supprimé'), l.checked === false && h('p', { class: 'warn' }, 'Introuvable dans l’horaire officiel'), wagons && l.mode === 'train' && wagonBlock(l, rides), stops_,
         h('b', {}, `${hm(r.stop)} ${r.to}`, quay(r.arrPlatform))));
     li.style.setProperty('--leg', tint(l)); li.stops_ = stops_; li.count = count;
     return li;
@@ -1338,13 +1357,13 @@ function itemOf(r) {
   const single = ride.length === 1;
   return [{
     id: `x${Date.now().toString(36)}`, by: me.who, custom: true, type: 'train', day: a.start.slice(0, 10), title: `${single ? /^[A-Z]{2,}\s?\d/.test(a.line || '') && !a.crs ? a.line : a.line && a.operator && !a.operator.includes(a.line) && !a.line.includes(a.operator) ? `${a.operator} ${a.line}` : a.operator || a.line : 'Trajet'} · ${name(search.from, a.from)} → ${name(search.to, b.to)}`,
-    from: a.from, to: b.to, start: a.start, stop: b.stop, path: [a.a, ...(single ? [] : ride.slice(1).map((l) => l.a)), b.b], info: single ? [] : [`${ride.length - 1} changement${ride.length > 2 ? 's' : ''}`], legs: r.legs, live: a.ch && b.chTo ? { type: 'ch', from: a.from, to: b.to } : single && a.crs && b.crsTo ? { type: 'uk', from: a.crs, to: b.crsTo } : { type: 'ti' },
+    from: a.from, to: b.to, start: a.start, stop: b.stop, path: [a.a, ...(single ? [] : ride.slice(1).map((l) => l.a)), b.b], info: single ? [] : [`${ride.length - 1} changement${ride.length > 2 ? 's' : ''}`], legs: r.legs.map(({ cars, uid, ...l }) => l), live: a.ch && b.chTo ? { type: 'ch', from: a.from, to: b.to } : single && a.crs && b.crsTo ? { type: 'uk', from: a.crs, to: b.crsTo } : { type: 'ti' },
   }, name(search.to, b.to)];
 }
 const already = (r) => { const a = r.legs.find((l) => l.mode !== 'walk'); return !!a && items().some((i) => i.type === 'train' && i.start === a.start && i.from === a.from); };
 function openRoute(r) {
   const s = timesOf(r), it = !me.guest && itemOf(r);
-  sheet(`${hm(s.start)} → ${hm(s.stop)}`, journey(r.legs, s.legs), passWarn(r.legs), bikeRows(r.legs), buyRows(r.legs), it && h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => addTo(...it) }, icon('plus'), 'Ajouter au voyage')));
+  sheet(`${hm(s.start)} → ${hm(s.stop)}`, journey(s.legs, s.legs, true), passWarn(r.legs), bikeRows(r.legs), buyRows(r.legs), it && h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => addTo(...it) }, icon('plus'), 'Ajouter au voyage')));
 }
 // ---- glisser une ligne : à droite l'action directe, à gauche les autres. Toucher la ligne ouvre toujours sa fiche.
 let swiping = false, opened = null;
@@ -1414,12 +1433,13 @@ function bikeNote(r) {
 }
 const bikeRows = (legs) => { const all = bike() ? bikeLegs(legs) : []; return all.length > 0 && [h('h3', { class: 'buyh' }, 'Vélo'), h('ul', { class: 'bikes' }, all.map((l) => h('li', {}, h('b', {}, l.line || l.operator), [['up', 'Monté'], ['bag', 'En housse']].map(([how, label]) => { const b = bikeRule(l, how); return h('p', {}, h('span', {}, label), h('strong', { class: `v-${b.s}` }, bikeWord[b.s]), h('small', {}, b.t)); }))))]; };
 // Date et heure : iOS n'affiche rien dans un champ vide et le fait déborder. Le texte est donc à nous, le champ est posé dessus, invisible.
-// On cherche à la fermeture du sélecteur : relancer à chaque cran de la roulette le refermait.
+// L'iPhone garde parfois le champ actif une fois le sélecteur fermé : on cherche dès que l'heure ne bouge plus, en ne redessinant que la liste.
 const dayName = (d) => (d === today() ? 'Aujourd’hui' : d === plus(today(), 1) ? 'Demain' : new Intl.DateTimeFormat(document.documentElement.lang === 'en' ? 'en-GB' : 'fr-CH', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${d}T12:00Z`)));
 const whenText = () => (search.when ? `${dayName(search.when.slice(0, 10))}, ${search.when.slice(11, 16)}` : 'Partir maintenant');
+let whenTimer = 0;
 function whenField() {
-  const text = h('span', {}, whenText()), was = search.when;
-  const input = h('input', { type: 'datetime-local', id: 'when', 'aria-label': 'Date et heure de départ', value: search.when, oninput: (e) => { search.when = e.target.value; text.textContent = whenText(); }, onclick: (e) => { try { if (matchMedia('(pointer: fine)').matches) e.target.showPicker(); } catch {} }, onblur: () => { if (search.when === was) return held && render(); if (search.to) find(); else render(); } });
+  const text = h('span', {}, whenText()), again = () => { if (search.to && search.when !== (search.asked || '')) find(); };
+  const input = h('input', { type: 'datetime-local', id: 'when', 'aria-label': 'Date et heure de départ', value: search.when, oninput: (e) => { search.when = e.target.value; text.textContent = whenText(); clearTimeout(whenTimer); whenTimer = setTimeout(again, 900); }, onclick: (e) => { try { if (matchMedia('(pointer: fine)').matches) e.target.showPicker(); } catch {} }, onblur: () => { if (search.to && search.when !== (search.asked || '')) find(); else if (held || !search.to) render(); } });
   return h('label', { class: search.when ? 'when set' : 'when' }, icon('day'), text, input);
 }
 
@@ -1429,10 +1449,11 @@ function viewGo() {
   const list = search.list;
   const field = (which, label, value) => h('button', { class: 'field', onclick: () => pick(which) }, h('small', {}, label), h('span', {}, value));
   return [h('section', { class: 'hero ask-go' },
-    h('div', { class: 'fields' }, field('from', 'De', search.from?.name || 'Ma position'), field('to', 'À', search.to?.name || 'Où vas-tu ?'),
+    h('div', { class: 'fields' }, field('from', 'De', search.from?.name || 'Ma position'), search.via && field('via', 'Via', search.via.name), field('to', 'À', search.to?.name || 'Où vas-tu ?'),
       h('button', { class: 'swap', 'aria-label': 'Inverser', onclick: () => { if (!search.to) return; const a = search.from || (pos && { name: 'Ma position', lat: pos[0], lon: pos[1] }); search.from = search.to; search.to = a; if (a) find(); else render(); } }, icon('swap'))),
     h('div', { class: 'opts' },
       whenField(),
+      search.via ? h('select', { 'aria-label': `Temps à ${search.via.name}`, onchange: (e) => { search.stay = Number(e.target.value); if (search.to) find(); } }, [[0, 'Juste passer'], [30, '30 min'], [60, '1 h'], [120, '2 h'], [180, '3 h'], [300, '5 h']].map(([v, t]) => h('option', { value: String(v), selected: v === search.stay }, v ? `${t} sur place` : t))) : h('button', { onclick: () => pick('via') }, '+ Via'),
       search.when && h('button', { onclick: () => { search.when = ''; if (search.to) find(); else render(); } }, 'Maintenant'),
       h('button', { class: bike() ? 'on' : '', 'aria-pressed': String(!!bike()), onclick: () => { store('tp-velo', bike() ? '' : '1'); render(); } }, icon('bike'), 'Vélo'),
       h('button', { class: search.coach ? 'on' : '', 'aria-pressed': String(search.coach), onclick: () => { search.coach = !search.coach; if (search.to) find(); else render(); } }, '+ Autocars'))),
@@ -1445,8 +1466,8 @@ function viewGo() {
         return swipe(h('li', { class: off ? 'done' : null }, h('button', { onclick: () => openRoute(r) },
           h('span', { class: 'rt' }, h('b', {}, `${hm(s.start)} → ${hm(s.stop)}`), h('span', {}, span(new Date(s.stop) - new Date(s.start)))),
           h('span', { class: 'chain' }, s.legs.filter((l) => l.mode !== 'walk' || mins(l) > 4).map((l) => h('span', { class: l.mode }, modeIcon(l.mode), l.mode === 'walk' ? `${mins(l)}` : (l.line || l.operator.split(' ')[0]).slice(0, 16)))),
-          first && h('small', {}, `${hm(first.start)} ${first.from}${first.platform ? `, quai ${first.platform}` : ''}`, late(first.depDelay)), off ? h('small', { class: 'warn' }, 'Un train est supprimé') : [has && h('small', { class: 'has' }, icon('ok'), 'Dans ton voyage'), trust(r), bikeNote(r)])), it && !has && { icon: 'plus', label: 'Ajouter', run: () => addTo(...it, true) }, [{ icon: 'ticket', label: 'Billet', run: () => sheet('Billet', buyRows(r.legs) || h('p', { class: 'said' }, 'Aucun billet à acheter sur ce trajet.')) }, { icon: 'out', label: 'Partager', run: () => shareRoute(r) }]);
-      })), !search.saved && h('button', { class: 'line more', disabled: !!search.more, onclick: () => more(true) }, search.more === 'after' ? 'Recherche…' : 'Plus tard')] : !search.error && h('p', { class: 'empty' }, search.coach ? 'Aucun trajet trouvé.' : 'Aucun train. Essaie avec les autocars.')
+          first && h('small', {}, `${hm(first.start)} ${first.from}${first.platform ? `, quai ${first.platform}` : ''}${first.cars ? ` · ${carsText(first.cars)}` : ''}`, late(first.depDelay)), off ? h('small', { class: 'warn' }, 'Un train est supprimé') : [has && h('small', { class: 'has' }, icon('ok'), 'Dans ton voyage'), trust(r), bikeNote(r)])), it && !has && { icon: 'plus', label: 'Ajouter', run: () => addTo(...it, true) }, [{ icon: 'ticket', label: 'Billet', run: () => sheet('Billet', buyRows(r.legs) || h('p', { class: 'said' }, 'Aucun billet à acheter sur ce trajet.')) }, { icon: 'out', label: 'Partager', run: () => shareRoute(r) }]);
+      })), !search.saved && h('button', { class: 'line more', disabled: !!search.more, onclick: () => more(true) }, search.more === 'after' ? 'Recherche…' : 'Plus tard')] : !search.error && h('p', { class: 'empty' }, search.via ? `Aucun trajet par ${search.via.name}.` : search.coach ? 'Aucun trajet trouvé.' : 'Aucun train. Essaie avec les autocars.')
         : [nearbyView(), h('div', { class: 'menu' }, known().slice(-9).map((p) => h('button', { onclick: () => { search.to = p; find(); } }, icon(p.stop ? 'train' : 'hotel'), h('span', {}, p.name), icon('next'))))],
     list && list !== 'wait' && h('p', { class: 'credit' }, h('a', { href: 'https://transitous.org/sources/', target: '_blank', rel: 'noopener noreferrer' }, 'Horaires : Transitous')))];
 }
@@ -2106,7 +2127,7 @@ let drawn = '', shown;
 function render() {
   if (!me || swiping) return;
   // Sélecteur de date ouvert : on n'y touche pas, le dessin attend sa fermeture.
-  if (tab === 'go' && document.activeElement?.id === 'when') { held = true; return; }
+  if (tab === 'go' && document.activeElement?.id === 'when') { held = true; const old = document.querySelector('.ask-go + .panel'); if (old) old.replaceWith(viewGo()[1]); return; }
   held = false;
   $('#home').hidden = home; $('nav').hidden = home; document.body.classList.toggle('athome', home);
   if (home) return viewHome();
