@@ -552,3 +552,9 @@ test('recherche de lieu : le village avant les rues qui portent son nom', () => 
   const got = placeList([x('Glencoe Road', { type: 'STOP', id: 'a_1', modes: ['BUS'], area: 'A' }), x('Glencoe', { country: 'US', category: 'town' }), x('GLENCOE', { category: 'power_pole' }), x('Glencoe', { category: 'village', area: 'Highland' }), x('Glencoe', { category: 'pub_16', area: 'B' })], 'glencoe ');
   assert.deepEqual(got.map((p) => p.area), ['Highland', 'A', 'B']); assert.equal(got[1].road, true); assert.equal(got[0].id, undefined);
 });
+test('bilan : le prévu ne compte jamais comme fait', () => {
+  const c = (km, kg, ...l) => ({ km, train: kg, lands: Object.fromEntries(l.map((x) => [x, 1])) }), rows = [{ c: c(100, 4, 'CH', 'FR'), from: 0, to: 10 }, { c: c(200, 10, 'GB', 'FR'), from: 20, to: 40 }, { c: c(300, 6, 'FR'), from: 50, to: 60 }];
+  const at = (t) => { const x = carbone.soFar(rows, t); return [x.km, x.kg, x.trains, [...x.lands].sort().join()]; };
+  assert.deepEqual(at(-1), [0, 0, 0, '']); assert.deepEqual(at(15), [100, 4, 1, 'CH,FR']); assert.deepEqual(at(30), [200, 9, 2, 'CH,FR,GB']); assert.deepEqual(at(60), [600, 20, 3, 'CH,FR,GB']);
+  let last = -1; for (let t = -5; t < 70; t++) { const { km } = carbone.soFar(rows, t); assert.ok(km >= last && km <= 600); last = km; }
+});

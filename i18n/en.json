@@ -956,5 +956,12 @@
  "le {0}": "on {0}",
  " {0} à la même heure": " {0} at the same time",
  "Fiche du train": "Train details",
- "Type de train, classe, réservation, service à bord": "Type of train, class, reservations, catering"
+ "Type de train, classe, réservation, service à bord": "Type of train, class, reservations, catering",
+ "Dont {0} et {1} déjà faits, le reste est prévu.": "{0} and {1} of that done so far, the rest is planned.",
+ ", prévu{0}": ", planned",
+ " prévus": " planned",
+ "sur {0}{1}": "of {0}{1}",
+ "prévus": "planned",
+ "sur {0} prévus": "of {0} planned",
+ "Trajets de plus de {0} km, tout le voyage": "Journeys over {0} km, whole trip"
 }

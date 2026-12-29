@@ -1,9 +1,9 @@
-/* v5.7 */
+/* v5.8 */
 import { unzip } from '/zip.js';
 import * as carte from '/map.js';
 import { plan, gareOf } from '/gare.js';
 import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, sharesOf, reservable, passPlan, turn, turnText, headingOf, SET, onFoot, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, resState, legLate, weatherPlaces, spot, gates, leaveState, rideText, speedOf, topSpeed, shotAt, onLine, passing, oncomingSide, toBuy, spotsAlong, readSpots, sameName, compare, verdict, passFee, seatsGermany, isGerman, bikeRule, classLine, wagonPage } from '/calc.js';
-import { carbon, taken, CO2, GRID, LAND } from '/carbone.js';
+import { carbon, taken, soFar, CO2, GRID, LAND } from '/carbone.js';
 
 const $ = (s) => document.querySelector(s);
 // Couleur d'un réglage de app.css : « hue('red') ». Rien n'est écrit en dur ailleurs.
@@ -942,7 +942,7 @@ function footprint() {
   const { out, off } = taken(items()), list = out.map((i) => [i, carbon(i, me.tracks?.[i.id])]).filter(([, c]) => c), parts = {}, lands = {}, sum = (f, l = list) => l.reduce((n, [i, c]) => n + (f(c, i) || 0), 0);
   for (const [, c] of list) { for (const [k, [km, w]] of Object.entries(c.parts)) { const p = (parts[k] ||= [0, 0]); p[0] += km; p[1] += w; } for (const [l, km] of Object.entries(c.lands)) lands[l] = (lands[l] || 0) + km; }
   const long = list.filter(([, c]) => c.plane), past = long.filter(([i]) => endOf(i) < Date.now());
-  return { list, off, parts, lands, km: sum((c) => c.km), train: sum((c) => c.train), byRail: sum((c) => c.train, long), byAir: sum((c) => c.plane, long), long: long.length, saved: sum((c) => c.plane - c.train, past) };
+  return { list, off, parts, lands, done: soFar(list.map(([i, c]) => ({ c, from: startOf(i), to: endOf(i) })), Date.now()), km: sum((c) => c.km), train: sum((c) => c.train), byRail: sum((c) => c.train, long), byAir: sum((c) => c.plane, long), long: long.length, saved: sum((c) => c.plane - c.train, past) };
 }
 const mainPower = (c) => Object.entries(c.parts).sort((a, b) => b[1][0] - a[1][0])[0]?.[0] || 'el';
 const powerIcon = (k) => { const x = h('span', { class: 'pw', role: 'img', 'aria-label': POWER[k][0] }, icon(POWER[k][1])); x.style.background = `var(--${POWER[k][2]})`; return x; };
@@ -953,14 +953,14 @@ function carbonSheet() {
   for (const x of f.list) byDay_.set(x[0].day, [...(byDay_.get(x[0].day) || []), x]);
   const total = Math.max(0.001, f.train), top_ = Math.max(...[...byDay_.values()].map((l) => l.reduce((n, [, c]) => n + c.train, 0)), 0.001), kinds = ['el', 'mix', 'di', 'road'].filter((k) => f.parts[k]), land = Object.entries(f.lands).filter(([, km]) => km > 5).sort((a, b) => b[1] - a[1]), dirt = Math.max(...land.map(([c]) => GRID[c] || 0), 1);
   const what = (c) => { const k = Object.keys(c.parts); return k.length > 1 ? k.map((x, n) => `${n ? POWER[x][0].toLowerCase() : POWER[x][0]} ${kmText(c.parts[x][0])}`).join(', ') : `${POWER[k[0]]?.[0]}${c.sure ? '' : ', supposé'}, ${kmText(c.km)}`; };
-  sheet('CO₂ du voyage', h('p', { class: 'eco' }, h('b', {}, kg1(f.train)), h('span', {}, `par personne, ${kmText(f.km)}`)), versus(f),
+  sheet('CO₂ du voyage', h('p', { class: 'eco' }, h('b', {}, kg1(f.train)), h('span', {}, `par personne, ${kmText(f.km)}`)), f.done.trains > 0 && f.done.km < f.km - 1 && h('p', { class: 'note' }, `Dont ${kg1(f.done.kg)} et ${kmText(f.done.km)} déjà faits, le reste est prévu.`), versus(f),
     f.long > 0 && h('p', { class: 'note' }, `Trajets de plus de ${CO2.planeFrom} km seulement.${f.saved >= 1 ? ` Déjà ${kg1(f.saved)} évités.` : ''}`),
     h('h3', { class: 'group' }, 'Énergie'), h('div', { class: 'energy' }, h('small', {}, 'Kilomètres'), strip(f.parts, 0), h('small', {}, 'CO₂'), strip(f.parts, 1)),
     h('ul', { class: 'kinds' }, kinds.map((k) => h('li', {}, powerIcon(k), h('b', {}, POWER[k][0]), h('span', {}, kmText(f.parts[k][0])), h('span', {}, kg1(f.parts[k][1])), h('small', {}, `${Math.round((f.parts[k][1] * 1000) / f.parts[k][0])} g/km`)))),
     h('h3', { class: 'group' }, 'Jour par jour'), h('div', { class: 'ecodays' }, [...byDay_].map(([d, l]) => { const n = l.reduce((s, [, c]) => s + c.train, 0), bar = h('i', {}), sum_ = {}; bar.style.width = `${Math.max(1.5, (100 * n) / top_)}%`;
       for (const [, c] of l) for (const [k, [km, w]] of Object.entries(c.parts)) { const p = (sum_[k] ||= [0, 0]); p[0] += km; p[1] += w; }
       const st = strip(sum_, 1); st.style.width = bar.style.width;
-      return h('details', {}, h('summary', {}, h('span', { class: 'when' }, dayShort(d)), h('span', { class: 'cnt' }, `${l.length} trajet${l.length > 1 ? 's' : ''}`), h('b', {}, kg1(n)), st),
+      return h('details', { class: d > today() ? 'later' : null }, h('summary', {}, h('span', { class: 'when' }, dayShort(d)), h('span', { class: 'cnt' }, `${l.length} trajet${l.length > 1 ? 's' : ''}${d > today() ? `, prévu${l.length > 1 ? 's' : ''}` : ''}`), h('b', {}, kg1(n)), st),
         h('ul', {}, l.map(([i, c]) => h('li', {}, powerIcon(mainPower(c)), h('div', {}, h('b', {}, split(i)[0]), h('small', {}, what(c)), h('small', {}, c.by.join(', '))), h('span', {}, kg1(c.train)))))); })),
     f.off.length > 0 && h('p', { class: 'note' }, `Pas compté, car à la même heure qu’un autre train : ${f.off.map((i) => split(i)[0]).join(', ')}.`),
     land.length > 0 && [h('h3', { class: 'group' }, 'Électricité des pays traversés'), h('ul', { class: 'grid' }, land.map(([c, km]) => { const bar = h('i', {}); bar.style.width = `${Math.max(3, (100 * GRID[c]) / dirt)}%`; bar.style.background = GRID[c] < 100 ? 'var(--green)' : GRID[c] < 300 ? 'var(--brown)' : 'var(--red)'; return h('li', {}, h('b', {}, LAND[c]), h('span', {}, `${GRID[c]} g/kWh`), h('span', { class: 'jauge' }, bar), h('small', {}, kmText(km))); }))],
@@ -971,10 +971,12 @@ function carbonSheet() {
 function viewBilan() {
   const f = footprint(), p = passNow(), lands = Object.keys(f.lands).length, trains = f.list.length, mapNote = h('small', {}, '…'), check = me.trip?.checklist || [], done = () => check.filter((_, n) => store(`tp-check-${me.who}-${n}`) === '1').length;
   carte.missing(mapPoints()).catch(() => 1).then((n) => { if (mapNote.textContent === '…') mapNote.textContent = n ? 'Télécharger' : '✓'; });
+  // Avant le départ : le prévu. En route : le fait, sur le prévu. À la fin : le total.
+  const over = trains > 0 && f.list.every(([i]) => endOf(i) <= Date.now()), going = f.done.trains > 0 && !over, stat = (now, all, one, many) => [going ? now : all, going ? `sur ${all}${one === 'km' ? ' prévus' : ` ${many}`}` : one === 'km' ? (over ? 'parcourus' : 'prévus') : all === '1' ? one : many];
   const note = h('small', {}, `${done()} sur ${check.length}`), [tone_, say] = p ? passState(p) : [];
   return h('section', { class: 'panel bilan' },
-    trains > 0 && h('button', { class: 'bcard eco1', onclick: carbonSheet }, h('span', { class: 'bh' }, icon('leaf'), 'CO₂ par personne', icon('next')), h('b', { class: 'big' }, kg1(f.train)), versus(f), strip(f.parts, 0), h('span', { class: 'keys' }, ['el', 'mix', 'di', 'road'].filter((k) => f.parts[k]).map((k) => { const dot = h('i', {}); dot.style.background = `var(--${POWER[k][2]})`; return h('span', {}, dot, `${POWER[k][0]} ${Math.round((100 * f.parts[k][0]) / f.km)} %`); }))),
-    trains > 0 && h('div', { class: 'bstats' }, [[kmText(f.km), 'parcourus'], [String(trains), `train${trains > 1 ? 's' : ''}`], [String(lands), 'pays']].map(([n, t]) => h('p', {}, h('b', {}, n), h('span', {}, t)))),
+    trains > 0 && h('button', { class: 'bcard eco1', onclick: carbonSheet }, h('span', { class: 'bh' }, icon('leaf'), 'CO₂ par personne', icon('next')), h('b', { class: 'big' }, kg1(going ? f.done.kg : f.train), going && h('small', {}, `sur ${kg1(f.train)} prévus`)), versus(f), f.long > 0 && h('small', { class: 'vsn' }, `Trajets de plus de ${CO2.planeFrom} km, tout le voyage`), strip(f.parts, 0), h('span', { class: 'keys' }, ['el', 'mix', 'di', 'road'].filter((k) => f.parts[k]).map((k) => { const dot = h('i', {}); dot.style.background = `var(--${POWER[k][2]})`; return h('span', {}, dot, `${POWER[k][0]} ${Math.round((100 * f.parts[k][0]) / f.km)} %`); }))),
+    trains > 0 && h('div', { class: 'bstats' }, [stat(kmText(f.done.km), kmText(f.km), 'km'), stat(String(f.done.trains), String(trains), 'train', 'trains'), stat(String(f.done.lands.size), String(lands), 'pays', 'pays')].map(([n, t]) => h('p', {}, h('b', {}, n), h('span', {}, t)))),
     p && h('button', { class: `bcard pday ${tone_}`, onclick: passSheet }, h('span', { class: 'bh' }, icon('pass'), 'Jours du pass', icon('next')), h('b', {}, say), h('div', { class: 'pdots', 'aria-hidden': 'true' }, [...p.list.map((x) => x.state), ...Array(Math.max(0, p.free)).fill('free')].map((k, n) => h('i', { class: `${k}${n >= p.total ? ' over' : ''}` })))),
     h('div', { class: 'menu' },
       trains > 0 && !me.viewer && !p && act('pass', 'Jours du pass', { onclick: passSheet }),

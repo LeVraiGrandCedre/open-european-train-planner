@@ -1,4 +1,4 @@
-/* v5.7 */
+/* v5.8 */
 // CO2 d'un trajet : quelle énergie, sur combien de kilomètres, dans quel pays. Tout est en grammes par personne et par kilomètre.
 import { vector, kms } from './calc.js';
 
@@ -138,4 +138,16 @@ export function taken(items) {
     if (last && end(last) - new Date(i.start) > 15 * 60e3) { if (i.custom && !last.custom) { off.push(out.pop()); out.push(i); } else off.push(i); } else out.push(i);
   }
   return { out, off };
+}
+// Ce qui est déjà fait : trajets finis en entier, trajet en cours au prorata du temps. rows : [{ c, from, to }], c venant de « carbon ».
+export function soFar(rows, now) {
+  const out = { km: 0, kg: 0, trains: 0, lands: new Set() };
+  for (const { c, from, to } of rows) {
+    const part = now >= to ? 1 : now <= from ? 0 : (now - from) / (to - from);
+    if (!part) continue;
+    out.km += c.km * part; out.kg += c.train * part; out.trains++;
+    // En route, seul le pays de départ est sûr.
+    for (const l of part === 1 ? Object.keys(c.lands) : Object.keys(c.lands).slice(0, 1)) out.lands.add(l);
+  }
+  return out;
 }
