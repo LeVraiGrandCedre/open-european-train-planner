@@ -36,7 +36,11 @@ The screenshots show a made-up trip.
 - **Pass or tickets**: compares an Interrail Global Pass (including reservation fees) with ordinary tickets, in both classes, for the whole trip. It says when a price is missing and what it would have to be for the pass to win.
 - **Bikes**, assembled or in a bag: what each operator allows, shown on every search result.
 - **People and access**: invite someone to a trip and choose what they can do: view, or add their own steps. Tickets, codes and expenses stay with the organisers.
-- **CO₂** of the trip compared with flying, weather, calendar, offline map.
+- **Summary tab**: CO₂ of each journey by energy (electric or diesel) and by the electricity of each country crossed, compared with flying, plus shared expenses.
+- **Swipe** a search result right to add it to the trip. Swipe a step left to act on it or remove it.
+- **Stations**: the surroundings on a live map with bus stops, platform plans where OpenStreetMap has them, and departures.
+- **Devices**: see where you are signed in and sign out remotely.
+- Weather, calendar, offline map.
 
 ## Coverage
 
@@ -46,6 +50,7 @@ The screenshots show a made-up trip.
 | France | Transitous | SNCF feed for TGVs, Transitous | trains shared with Switzerland |
 | Great Britain | Realtime Trains, Transitous | yes, with your own free key | no |
 | Eurostar | Transitous | Eurostar feed | usual order |
+| Finland, Norway, Belgium | Transitous | national sources, no key: Digitraffic, Entur, iRail | Belgium, Finland |
 | Germany and others | Transitous | depends on the country | trains shared with Switzerland |
 
 Today’s train formation with 1st and 2nd class: Switzerland and its cross-border trains, Belgium (iRail). Finland (Digitraffic) gives the cars without the classes. Great Britain gives the number of cars, and the classes when the operator publishes them (free National Rail key). Other long-distance trains link to their page on vagonWEB.
@@ -57,6 +62,10 @@ Prices, only where someone publishes them without a key: Switzerland (transport.
 Metros: Transport for London (live, with platforms and disruptions), Transitous elsewhere (live in Paris, mostly timetables in Germany). Nothing for the Glasgow Subway yet.
 
 Public data can be late or wrong. **Always trust the station boards and announcements.**
+
+## Settings
+
+Colours and radii are at the top of `public/app.css`, behaviour in `SET` (`public/calc.js`), CO₂ figures in `public/carbone.js`. Change them there once and the whole app follows.
 
 ## Install
 

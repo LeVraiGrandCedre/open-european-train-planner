@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fc from 'fast-check';
 import * as calc from '../public/calc.js';
+import * as carbone from '../public/carbone.js';
 import { onPlan } from '../public/gare.js';
 import { unzip } from '../public/zip.js';
 import { local, thin, latest, trainCard } from '../src/routes.js';
@@ -246,7 +247,7 @@ test('position : le train avance toujours, part à 0 et finit au bout ; heure et
   for (let m = -10; m <= dur + lateMin + 10; m += 3) { const km = calc.kmAt(stops, t0 + m * MIN); assert.ok(km >= last - 1e-9 && km >= 0 && km <= cum.at(-1) + 1e-9); last = km; }
   assert.equal(calc.kmAt(stops, stops.at(-1).at), cum.at(-1));
 }), 1500));
-test('CO2 : proportionnel à la distance, et le train toujours sous l’avion sur les longs trajets', () => check(fc.property(point, point, fc.constantFrom('TGV Lyria 1', 'Eurostar 1', 'LNER', 'Trajet'), (a, b, title) => { const c = calc.carbon({ type: 'train', title, path: [a, b] }); assert.ok(c.km >= 0 && c.train >= 0); if (c.plane) { assert.ok(calc.vector(a, b).km >= 300); assert.ok(c.train < c.plane); } else assert.ok(calc.vector(a, b).km < 300); assert.equal(calc.carbon({ type: 'walk', path: [a, b] }), null); })));
+test('CO2 : proportionnel à la distance, et le train toujours sous l’avion sur les longs trajets', () => check(fc.property(point, point, fc.constantFrom('TGV Lyria 1', 'Eurostar 1', 'LNER', 'Trajet'), (a, b, title) => { const c = carbone.carbon({ type: 'train', title, path: [a, b] }); assert.ok(c.km >= 0 && c.train >= 0); if (c.plane) { assert.ok(calc.vector(a, b).km >= 300); assert.ok(c.train < c.plane); } else assert.ok(calc.vector(a, b).km < 300); assert.equal(carbone.carbon({ type: 'walk', path: [a, b] }), null); })));
 test('tracés : une boucle n’est pas aplatie', () => { assert.ok(thin([[45, 0], [45, 1], [46, 1], [45, 0]], 0.01).length === 4); });
 test('zones : Royaume-Uni et continent bien séparés', () => { for (const [p, z] of [[[51.5, -0.1], 'London'], [[56.8, -5.1], 'London'], [[55.9, -3.2], 'London'], [[48.9, 2.3], 'Paris'], [[46.5, 6.6], 'Paris'], [[46.2, 6.1], 'Paris']]) assert.equal(zoneOf(p), `Europe/${z}`); });
 
@@ -421,7 +422,7 @@ import { fare, readBritish, readSwiss, readFrench, sourceOf } from '../src/fares
 import { belgian, finnish, britishRow } from '../src/live.js';
 import { spotNotes } from '../src/notify.js';
 test('acheter : un vendeur par suite de trains, la Suisse aux CFF, la Grande-Bretagne sur la page de tarifs du trajet, jamais de lien douteux', () => {
-  const T = (o) => ({ mode: 'train', from: 'A', to: 'B', start: '2027-01-05T10:02+01:00', ...o });
+  const T = (o) => ({ mode: 'train', from: 'A', to: 'B', start: '2026-11-19T10:02+01:00', ...o });
   const b = calc.toBuy([T({ operator: 'SBB', uic: '8501120', uicTo: '8507000', to: 'Bern' }), { mode: 'walk' }, { mode: 'metro', operator: 'M1' }, T({ operator: 'BLS', uic: '8507000', uicTo: '8503000', to: 'Zürich HB' }), T({ operator: 'SNCF VOYAGEURS', line: 'TGV Lyria 9765', to: 'Paris' }), T({ operator: 'Avanti West Coast', crs: 'EUS', crsTo: 'GLC' }), T({ operator: 'LNER', crs: 'GLC', crsTo: 'EDB' }), T({ operator: 'Caledonian Sleeper', crs: 'EUS', crsTo: 'FTW' }), T({ operator: 'Inconnu', url: 'javascript:alert(1)' }), T({ operator: 'Petit train', url: 'https://petit.example' })]);
   assert.deepEqual(b.map((x) => x.shop?.name || null), ['CFF', 'TGV Lyria', 'BR Fares', 'Caledonian Sleeper', null, 'Petit train']);
   assert.equal(b[0].to, 'Zürich HB'); const u = new URL(b[0].shop.url); assert.deepEqual(JSON.parse(u.searchParams.get('stops')).map((x) => x.value), ['8501120', '8503000']); assert.equal(u.searchParams.get('time'), '"10:02"'); assert.deepEqual(calc.toBuy(undefined), []);
@@ -487,7 +488,7 @@ test('prix : lecture des sources, billets d’une autre compagnie écartés, ré
 });
 test('mise à jour : tous les fichiers portent la même version, sinon le téléphone refuse le mélange', async () => {
   const { readFile } = await import('node:fs/promises'), read = (f) => readFile(new URL(`../public/${f}`, import.meta.url), 'utf8'), v = (await read('sw.js')).match(/VERSION = '([\d.]+)'/)[1];
-  for (const f of ['app.js', 'map.js', 'calc.js', 'gare.js', 'zip.js', 'app.css', 'index.html']) assert.ok((await read(f)).includes(`v${v} */`), `${f} n'est pas en ${v}`);
+  for (const f of ['app.js', 'map.js', 'calc.js', 'gare.js', 'carbone.js', 'zip.js', 'app.css', 'index.html']) assert.ok((await read(f)).includes(`v${v} */`), `${f} n'est pas en ${v}`);
 });
 test('lieux : jamais la page du voisin ; la notification dit de quel lieu elle parle', () => {
   const P = (...t) => t.map((title) => ({ title }));
@@ -506,6 +507,35 @@ test('rames : classes lues ou tues, jamais inventées ; lien seulement vers un t
   assert.deepEqual(belgian(d, 'Aa').map((x) => x.t + x.c), ['locomotive', 'coach1,2', 'coach2']); assert.equal(belgian(d, 'Bé').length, 1); assert.deepEqual(belgian({}, 'x'), []); assert.deepEqual(finnish(null), []);
   assert.equal(calc.classLine(belgian(d, 'Aa')), '1re dans 1 voiture sur 2 · 2e dans 2 voitures sur 2'); assert.equal(calc.classLine(belgian(d, 'Bé')), '2e classe seulement'); assert.equal(calc.classLine(finnish({ journeySections: [{ wagons: [{ salesNumber: 1 }] }] })), null);
   assert.equal(calc.classLine([11, 12, 13].map((n) => ({ n: String(n), c: [1] })).concat({ n: '14', c: [2] })), '1re : voitures 11 à 13 · 2e : voiture 14');
-  const p = (operator, line, start = '2026-12-29T10:00+01:00') => calc.wagonPage({ mode: 'train', operator, line, start }); assert.match(p('DB Fernverkehr AG', 'ICE 173'), /zeme=DB&cislo=173&rok=2027/); assert.match(p('SNCF VOYAGEURS', 'TGV INOUI 6611', '2026-12-01T10:00+01:00'), /cislo=6611&rok=2026/);
+  const p = (operator, line, start = '2026-12-17T10:00+01:00') => calc.wagonPage({ mode: 'train', operator, line, start }); assert.match(p('DB Fernverkehr AG', 'ICE 173'), /zeme=DB&cislo=173&rok=2027/); assert.match(p('SNCF VOYAGEURS', 'TGV INOUI 6611', '2026-12-01T10:00+01:00'), /cislo=6611&rok=2026/);
   for (const x of [p('DB Regio', 'RE 5'), p('Inconnue', 'IC 12'), p('SBB', 'IC1'), p('DB Fernverkehr AG', '')]) assert.equal(x, null);
+});
+
+// ================================================= tracé étape par étape, sources nationales
+import { sameJourney } from '../src/routes.js';
+import { readFinnish, readNorwegian, readBelgian, hasDirect } from '../src/pays.js';
+test('tracé : même heure de départ mais autre ville, refusé', () => {
+  const P = (n) => [50 + n, 4], G = (a, b, at) => ({ mode: 'REGIONAL_RAIL', scheduledStartTime: at, from: { lat: P(a)[0], lon: 4 }, to: { lat: P(b)[0], lon: 4 } }), L = (a, b, at) => ({ mode: 'train', a: P(a), b: P(b), start: at }), W = { mode: 'walk' };
+  const t1 = '2030-01-01T10:00:00Z', t2 = '2030-01-01T12:00:00Z', mine = [W, L(0, 1, t1), W, L(1, 2, t2)];
+  assert.ok(sameJourney({ legs: [{ mode: 'WALK' }, G(0, 1, t1), G(1, 2, t2)] }, mine)); assert.ok(!sameJourney({ legs: [G(0, 2, t1)] }, mine)); assert.ok(!sameJourney({ legs: [G(0, 3, t1), G(3, 2, t2)] }, mine)); assert.ok(!sameJourney({ legs: [G(0, 1, t1), G(1, 2, t1)] }, mine));
+});
+test('sources nationales : retard, quai, train inconnu', () => {
+  const l = { mode: 'train', start: '2030-01-01T10:00+02:00', stop: '2030-01-01T11:30+02:00' };
+  const fi = [{ cancelled: false, timeTableRows: [{ type: 'DEPARTURE', scheduledTime: '2030-01-01T08:00:00Z', liveEstimateTime: '2030-01-01T08:07:00Z', commercialTrack: '5' }, { type: 'ARRIVAL', scheduledTime: '2030-01-01T09:30:00Z', commercialTrack: '2' }] }];
+  assert.deepEqual(readFinnish(fi, l), { dep: 7, arr: null, platform: '5', arrPlatform: '2', cancelled: false }); assert.equal(readFinnish([], l), null); assert.equal(readFinnish(fi, { ...l, start: '2030-01-01T10:05+02:00' }), null);
+  const no = { data: { trip: { tripPatterns: [{ legs: [{ mode: 'rail', realtime: true, aimedStartTime: l.start, expectedStartTime: '2030-01-01T10:03+02:00', aimedEndTime: l.stop, expectedEndTime: l.stop, fromEstimatedCall: { quay: { publicCode: '8' } }, toEstimatedCall: { cancellation: true } }] }] } } };
+  assert.deepEqual(readNorwegian(no, l), { dep: 3, arr: 0, platform: '8', arrPlatform: null, cancelled: true }); assert.equal(readNorwegian({}, l), null);
+  const s = (x) => String(+new Date(x) / 1000), be = { stops: { stop: [{ scheduledDepartureTime: s(l.start), departureDelay: '120', platform: '7' }, { scheduledArrivalTime: s(l.stop), arrivalDelay: '0', platform: '?' }] } };
+  assert.deepEqual(readBelgian(be, l), { dep: 2, arr: 0, platform: '7', arrPlatform: null, cancelled: false }); assert.equal(readBelgian(null, l), null);
+  assert.ok(hasDirect({ mode: 'train', operator: 'VR', line: 'IC 27' })); assert.ok(!hasDirect({ mode: 'bus', operator: 'VR', line: '27' })); assert.ok(!hasDirect({ mode: 'train', operator: 'NMBS/SNCB', line: '' }));
+});
+
+test('CO2 : énergie, pays, double emploi', () => {
+  for (const [c, p] of Object.entries({ CH: [46.517, 6.629], FR: [48.85, 2.35], GB: [51.5, -0.1], LU: [49.6, 6.13], BE: [50.84, 4.34], PL: [52.23, 21], NO: [59.91, 10.75], PT: [38.71, -9.13], GR: [37.99, 23.72] })) assert.equal(carbone.countryAt(p), c, c);
+  const T = (title, a, b, o) => carbone.carbon({ type: 'train', title, path: [a, b], ...o }), g = (c) => (c.train * 1000) / c.km;
+  const north = T('ScotRail', [56.82, -5.1], [57, -5.83]), belt = T('ScotRail', [55.86, -4.25], [55.95, -3.19]); assert.deepEqual(Object.keys(north.parts), ['di']); assert.deepEqual(Object.keys(belt.parts), ['el']); assert.ok(g(north) > 3 * g(belt));
+  const night = T('Caledonian Sleeper', [51.53, -0.13], [56.82, -5.1]), back = T('Caledonian Sleeper', [56.82, -5.1], [51.53, -0.13]); assert.ok(night.parts.el[0] > night.parts.di[0]); assert.ok(Math.abs(night.train - back.train) < 0.5);
+  assert.ok(g(T('IC', [52.23, 21], [50.06, 19.94])) > 8 * g(T('IC', [48.85, 2.35], [45.76, 4.85]))); assert.equal(Object.keys(carbone.GRID).join(), Object.keys(carbone.LAND).join());
+  const two = T('Trajet', [50.84, 4.34], [48.85, 2.35], { legs: [{ mode: 'train', operator: 'SNCB', a: [50.84, 4.34], b: [50.63, 3.07] }, { mode: 'coach', operator: 'x', a: [50.63, 3.07], b: [48.85, 2.35] }] }); assert.deepEqual(Object.keys(two.parts).sort(), ['el', 'road']);
+  const I = (id, a, b, custom) => ({ id, type: 'train', custom, start: `2030-01-01T${a}:00Z`, stop: `2030-01-01T${b}:00Z` }), r = carbone.taken([I('p', '16:00', '20:00'), I('m', '12:00', '17:00', true), I('z', '21:00', '22:00')]); assert.deepEqual([r.out.map((i) => i.id), r.off.map((i) => i.id)], [['m', 'z'], ['p']]);
 });

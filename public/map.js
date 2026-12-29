@@ -1,4 +1,4 @@
-/* v5.3 */
+/* v5.5 */
 // Carte OpenStreetMap (OpenFreeMap, sans clé) dessinée avec MapLibre, aux couleurs du site.
 // Chaque morceau de carte vu ou téléchargé est gardé sur le téléphone.
 const OFM = 'https://tiles.openfreemap.org';
@@ -90,10 +90,13 @@ const style = {
     layer('major', 'transportation', 'line', { 'line-color': '#FFFFFF', 'line-width': z(9, 0.4, 12, 1.8, 18, 22) }, { filter: cls('motorway', 'trunk', 'primary', 'secondary', 'tertiary'), minzoom: 9, layout: line }),
     layer('rail', 'transportation', 'line', { 'line-color': '#8A8A86', 'line-width': z(8, 0.6, 15, 1.6) }, { filter: cls('rail'), minzoom: 8 }),
     layer('border', 'boundary', 'line', { 'line-color': '#9A9A95', 'line-width': 0.8, 'line-dasharray': [3, 2] }, { filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1]] }),
-    { id: 'route', type: 'line', source: 'route', filter: ['!', ['get', 'walk']], paint: { 'line-color': '#B23A1E', 'line-width': z(6, 2.5, 14, 5) }, layout: line },
-    { id: 'route-walk', type: 'line', source: 'route', filter: ['get', 'walk'], paint: { 'line-color': '#0A5FCC', 'line-width': 5, 'line-dasharray': [0.1, 1.7] }, layout: line },
+    { id: 'route', type: 'line', source: 'route', filter: ['!', ['get', 'walk']], paint: { 'line-color': ['coalesce', ['get', 'color'], '#B23A1E'], 'line-opacity': ['case', ['boolean', ['get', 'dim'], false], 0.28, 1], 'line-width': ['interpolate', ['linear'], ['zoom'], 6, ['case', ['has', 'color'], 4, 2.5], 14, ['case', ['has', 'color'], 6, 5]] }, layout: line },
+    { id: 'route-walk', type: 'line', source: 'route', filter: ['get', 'walk'], paint: { 'line-color': ['coalesce', ['get', 'color'], '#0A5FCC'], 'line-opacity': ['case', ['boolean', ['get', 'dim'], false], 0.28, 1], 'line-width': 5, 'line-dasharray': [0.1, 1.7] }, layout: line },
     label('street', 'transportation_name', cls('primary', 'secondary', 'tertiary', 'minor', 'trunk'), z(13, 10, 18, 14), { minzoom: 14, layout: { 'symbol-placement': 'line' } }, { 'text-color': '#5B5B58' }),
     label('metro', 'poi', ['all', cls('railway'), ['match', ['get', 'subclass'], ['station', 'subway', 'halt'], true, false]], 12, { minzoom: 13 }, { 'text-color': '#0066FF' }),
+    // Arrêts de bus et de tram, visibles de près : la gare routière est souvent juste à côté.
+    layer('bus', 'poi', 'circle', { 'circle-radius': z(15, 3, 18, 7), 'circle-color': '#FFFFFF', 'circle-stroke-color': '#6B3FA0', 'circle-stroke-width': 2.5 }, { filter: ['any', cls('bus'), ['==', ['get', 'subclass'], 'tram_stop']], minzoom: 14.5 }),
+    label('bus-name', 'poi', ['any', cls('bus'), ['==', ['get', 'subclass'], 'tram_stop']], 11.5, { minzoom: 15, layout: { 'text-variable-anchor': ['top', 'bottom', 'left', 'right'], 'text-radial-offset': 0.8 } }, { 'text-color': '#6B3FA0' }),
     label('area', 'place', cls('suburb', 'neighbourhood', 'quarter'), 12, { minzoom: 11.5 }, { 'text-color': '#5B5B58' }),
     label('town', 'place', cls('town', 'village'), z(8, 11, 14, 16), { minzoom: 8 }),
     label('city', 'place', cls('city'), z(4, 11, 11, 20), { maxzoom: 13 }),
@@ -114,6 +117,11 @@ const set = (id, features) => map.getSource(id)?.setData({ type: 'FeatureCollect
 // Une seule carte pour tout le carnet : elle se déplace de l'onglet Carte à l'étape en cours ou à une fiche.
 const box = document.createElement('div');
 box.className = 'mapbox';
+// Prêter la carte à une autre fenêtre, puis la rendre où elle était, telle qu'elle était.
+export function borrow() {
+  const host = box.parentNode, live = !box.classList.contains('still'), view = wanted;
+  return () => { if (!host?.isConnected || !view) return; mount(host, live); show(view, true).catch(() => {}); };
+}
 export function mount(host, live) {
   if (box.parentNode !== host) host.append(box);
   box.classList.toggle('still', !live);
@@ -138,7 +146,7 @@ export async function show(view, move) {
   await ready;
   if (wanted !== view) return;
   map.resize();
-  set('route', view.lines.map((l) => ({ type: 'Feature', properties: { walk: !!l.walk }, geometry: { type: 'LineString', coordinates: l.map((p) => [p[1], p[0]]) } })));
+  set('route', view.lines.map((l) => ({ type: 'Feature', properties: { walk: !!l.walk, ...(l.color ? { color: l.color } : {}), ...(l.dim ? { dim: true } : {}) }, geometry: { type: 'LineString', coordinates: l.map((p) => [p[1], p[0]]) } })));
   set('calls', view.calls.map((c) => point([c[1], c[2]], { name: c[0], time: c[4] || c[3] })));
   set('stops', view.stops.map((p) => point(p, { name: p[2] || '' })));
   train(view.train);

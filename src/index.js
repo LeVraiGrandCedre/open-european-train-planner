@@ -5,8 +5,9 @@
 
 import { cookie, setCookie, ipKey, hit, sha256, safeEqual } from './auth.js';
 import { baseHeaders, page, esc } from './pages.js';
-import { PEOPLE, VIEWERS, schema, loadPeople, addMember, removeMember, mailTaken, getKv, setKv, getJson, hashCode, findPerson, newAccess, openSession, readWho, closeSession, putFile, getFile, wipe, TRIP, kk, known, nameOf, getTrip, roleOf, listTrips, ownerOf, membersOf, saveMembers, LEVELS } from './store.js';
+import { PEOPLE, VIEWERS, schema, loadPeople, addMember, removeMember, mailTaken, getKv, setKv, getJson, hashCode, findPerson, newAccess, openSession, readWho, closeSession, putFile, getFile, wipe, TRIP, kk, known, nameOf, getTrip, roleOf, listTrips, ownerOf, membersOf, saveMembers, LEVELS, sessionsOf, dropSessions, tokenId } from './store.js';
 import { rttOk, nreOk, boardFor, stopsFor, officialAt } from './live.js';
+import { direct, hasDirect } from './pays.js';
 import { getLive, rameOf } from './notify.js';
 import { wind, around } from './clock.js';
 import { gates } from '../public/calc.js';
@@ -29,7 +30,7 @@ const H = (extra = {}) => baseHeaders({ 'X-App': '1', 'Permissions-Policy': 'geo
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: H({ 'Content-Type': 'application/json; charset=utf-8' }) });
 const fail = (msg, status = 400) => json({ error: msg }, status);
 const go = (location, extra = {}) => new Response(null, { status: 303, headers: H({ Location: location, ...extra }) });
-const enter = async (env, who, hash) => setCookie(COOKIE, await openSession(env, who, hash, DAYS * 86400), { maxAge: DAYS * 86400, path: '/' });
+const enter = async (env, who, hash, request) => setCookie(COOKIE, await openSession(env, who, hash, DAYS * 86400, request.headers.get('User-Agent')), { maxAge: DAYS * 86400, path: '/' });
 
 function gate(msg, code = '') {
   // Le code est un champ « mot de passe » : le téléphone propose de le retenir avec l'adresse.
@@ -70,7 +71,7 @@ export async function handle(request, env, ctx) {
   if (!env.DB || !env.MEDIA) return new Response('Bindings DB and MEDIA are missing. See the README.', { status: 404, headers: H() });
 
   // Code de l'interface : public, il ne contient aucune donnée.
-  if (method === 'GET' && /^\/(app\.js|map\.js|calc\.js|gare\.js|gares\/[a-z-]{3,30}\.svg|zip\.js|app\.css|sw\.js|manifest\.webmanifest|icon-\d+\.png|vendor\/[\w.-]+\.(mjs|js|css|woff2))$/.test(path)) return publicFile(env, request);
+  if (method === 'GET' && /^\/(app\.js|map\.js|calc\.js|gare\.js|carbone\.js|gares\/[a-z-]{3,30}\.svg|zip\.js|app\.css|sw\.js|manifest\.webmanifest|icon-\d+\.png|vendor\/[\w.-]+\.(mjs|js|css|woff2))$/.test(path)) return publicFile(env, request);
 
   await schema(env);
   await loadPeople(env);
@@ -94,7 +95,7 @@ export async function handle(request, env, ctx) {
     await addMember(env, name, mail, 'owner');
     await setKv(env, 'site', url.origin);
     const code = await newAccess(env, 'owner');
-    return page('Prêt', `<div class="box"><h1>C’est prêt.</h1><p>Voici ton code. Il ne sera plus affiché : garde-le avec ton adresse e-mail.</p><div class="secret">${esc(code)}</div><a class="btn" href="/">Ouvrir</a></div>`, { extraHeaders: { 'X-App': '1', 'Set-Cookie': await enter(env, 'owner', await hashCode(code)) } });
+    return page('Prêt', `<div class="box"><h1>C’est prêt.</h1><p>Voici ton code. Il ne sera plus affiché : garde-le avec ton adresse e-mail.</p><div class="secret">${esc(code)}</div><a class="btn" href="/">Ouvrir</a></div>`, { extraHeaders: { 'X-App': '1', 'Set-Cookie': await enter(env, 'owner', await hashCode(code), request) } });
   }
   if (!PEOPLE.owner && path === '/') return go('/setup');
 
@@ -103,10 +104,10 @@ export async function handle(request, env, ctx) {
     if (!(await hit(env, `app:${await ipKey(request)}`, 15, 900))) return gate('Trop d’essais. Réessaie dans 15 minutes.');
     const p = await findPerson(env, form.get('mail'), form.get('code'));
     if (!p) return gate('Ça ne passe pas au contrôle.');
-    return go('/', { 'Set-Cookie': await enter(env, p.who, p.hash) });
+    return go('/', { 'Set-Cookie': await enter(env, p.who, p.hash, request) });
   }
 
-  const person = await readWho(env, cookie(request, COOKIE)), who = person?.who, full = !!person?.full;
+  const person = await readWho(env, cookie(request, COOKIE), request.headers.get('User-Agent')), who = person?.who, full = !!person?.full;
   if (path === '/' && method === 'GET') return who ? shell(env, request) : gate();
   if (!who) return fail('Accès refusé', 401);
   ctx.waitUntil(Promise.resolve(count(env)).catch(() => {}));
@@ -126,19 +127,19 @@ export async function handle(request, env, ctx) {
     if (!p || p.code_hash !== hash) return fail('Ça ne passe pas au contrôle.', 403);
     await closeSession(env, cookie(request, COOKIE));
     const res = json({ ok: true });
-    res.headers.set('Set-Cookie', await enter(env, who, hash));
+    res.headers.set('Set-Cookie', await enter(env, who, hash, request));
     return res;
   }
 
   // ---- droits. Outils : toute personne connectée. Lecture : rôle sur ce voyage. Le reste : propriétaire.
-  const TOOLS = /^(places|routes|way|shape|near|metro|trains|train|sky|quota|fare)$/, READ = /^(me|(live|board|stops|rame)\/[\w-]{1,60})$/, SELF = /^(push|trips|trips\/[a-z0-9]+(\/leave)?|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|nre|wipe)$/;
+  const TOOLS = /^(places|routes|way|shape|near|metro|trains|train|sky|quota|fare)$/, READ = /^(me|(live|board|stops|rame)\/[\w-]{1,60})$/, SELF = /^(push|sessions|sessions\/[a-f0-9]{16}|trips|trips\/[a-z0-9]+(\/leave)?|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|nre|wipe)$/;
   const t = url.searchParams.get('t') || 'main';
   if (!TRIP.test(t)) return fail('Introuvable', 404);
   const role = await roleOf(env, t, who, full);
   // Quelqu'un qu'on a retiré du voyage commun garde son accueil : « me » lui répond, sans rien de ce voyage.
   const lost = !role && t === 'main' && api === 'me';
   if (!role && !lost && !TOOLS.test(api) && !SELF.test(api)) return fail('Introuvable', 404);
-  if (!full && !(method === 'GET' && (TOOLS.test(api) || READ.test(api)))) return fail('Tu es en visite', 403);
+  if (!full && !/^sessions/.test(api) && !(method === 'GET' && (TOOLS.test(api) || READ.test(api)))) return fail('Tu es en visite', 403);
   const adding = role === 'add' && api === 'trip' && method === 'PUT';
   if (role !== 'edit' && !adding && !TOOLS.test(api) && !SELF.test(api) && !(method === 'GET' && READ.test(api))) return fail('Tu es en visite', 403);
   if (MAIN.test(api) && (t !== 'main' || viewer)) return fail('Non autorisé', 403);
@@ -272,16 +273,27 @@ export async function handle(request, env, ctx) {
         }
       } catch (e) { console.error('contrôle', k, e.message); }
     }));
+    // Finlande, Norvège, Belgique : quai et retard à la source nationale, pour les six premiers trains des trois prochaines heures.
+    const soon = [...new Map(list.flatMap((i) => i.legs).filter((l) => hasDirect(l) && new Date(l.start) - Date.now() < 3 * 3600e3).map((l) => [`${l.operator}${l.line}${l.start}${l.to}`, l])).values()].slice(0, 6);
+    if (soon.length && (await spend(env, who, 'eu', soon.length))) await Promise.all(soon.map(async (l) => { const d = await direct(l); if (d) for (const x of list.flatMap((i) => i.legs)) if (x.start === l.start && x.line === l.line && x.operator === l.operator && x.to === l.to) Object.assign(x, { platform: d.platform || x.platform, arrPlatform: d.arrPlatform || x.arrPlatform, depDelay: d.dep ?? x.depDelay, arrDelay: d.arr ?? x.arrDelay, cancelled: d.cancelled, checked: true }); }));
     return json(list);
   }
 
   // Chemin à pied depuis ma position, et tracé d'un trajet cherché.
-  if ((path === '/api/way' || path === '/api/shape') && method === 'GET') {
-    const from = url.searchParams.get('from') || '', to = url.searchParams.get('to') || '', time = url.searchParams.get('time');
-    if (!COORD.test(from) || !COORD.test(to) || (path.endsWith('shape') && Number.isNaN(Date.parse(time)))) return fail('Trajet invalide');
+  if (path === '/api/shape' && method === 'GET') {
+    // legs=mode,lat,lon,lat,lon,départ;…
+    const legs = (url.searchParams.get('legs') || '').split(';').map((x) => { const [mode, a, b, c, d, start] = x.split(','); return { mode, a: [+a, +b], b: [+c, +d], start }; });
+    if (!legs.length || legs.length > 12 || legs.some((l) => !/^(walk|train|metro|tram|bus|coach|other)$/.test(l.mode) || !COORD.test(l.a.join()) || !COORD.test(l.b.join()) || Number.isNaN(Date.parse(l.start)))) return fail('Trajet invalide');
+    if (!(await hit(env, `app:chemins:${who}`, 90, 3600))) return fail('Trop de recherches, réessaie plus tard', 429);
+    if (!(await spend(env, who, 'eu', 2))) return fail(FULL, 429);
+    try { return json(await shape(legs)); } catch (e) { console.error('tracé', e.message); return fail('Tracé indisponible', 502); }
+  }
+  if (path === '/api/way' && method === 'GET') {
+    const from = url.searchParams.get('from') || '', to = url.searchParams.get('to') || '';
+    if (!COORD.test(from) || !COORD.test(to)) return fail('Trajet invalide');
     if (!(await hit(env, `app:chemins:${who}`, 90, 3600))) return fail('Trop de recherches, réessaie plus tard', 429);
     if (!(await spend(env, who, 'eu'))) return fail(FULL, 429);
-    try { return json(path.endsWith('way') ? await walk(from, to) : await shape(from, to, time)); } catch (e) { console.error('chemin', e.message); return fail('Tracé indisponible', 502); }
+    try { return json(await walk(from, to)); } catch (e) { console.error('chemin', e.message); return fail('Tracé indisponible', 502); }
   }
 
   if (path === '/api/train' && method === 'GET') {
@@ -312,7 +324,7 @@ export async function handle(request, env, ctx) {
   if (path === '/api/leave' && method === 'GET') {
     const from = url.searchParams.get('from') || '', item = (await getTrip(env, t))?.items.find((i) => i.id === url.searchParams.get('id')), g = gates(item);
     if (!COORD.test(from) || !g || !item.path) return fail('Trajet invalide');
-    if (!(await hit(env, `voyage:chemins:${who}`, 90, 3600))) return fail('Trop de recherches, réessaie plus tard', 429);
+    if (!(await hit(env, `app:chemins:${who}`, 90, 3600))) return fail('Trop de recherches, réessaie plus tard', 429);
     if (!(await spend(env, who, 'eu', 3))) return fail(FULL, 429);
     try {
       const w = await leaveBy(from.split(',').map(Number), item.path[0], g.goal, item.start.slice(16));
@@ -398,12 +410,24 @@ export async function handle(request, env, ctx) {
     const code = await newAccess(env, b.who);
     const res = json({ code, link: `${url.origin}/k/${code}` });
     // Nouveau lien pour soi : cet appareil reste connecté.
-    if (b.who === who) res.headers.set('Set-Cookie', await enter(env, who, await hashCode(code)));
+    if (b.who === who) res.headers.set('Set-Cookie', await enter(env, who, await hashCode(code), request));
     return res;
   }
   if (path === '/api/wipe' && method === 'POST') {
     if ((await request.json().catch(() => ({}))).confirm !== 'EFFACER') return fail('Requête invalide');
     await wipe(env);
+    return json({ ok: true });
+  }
+
+  // ---- ses propres appareils
+  const sm = path.match(/^\/api\/sessions(?:\/([a-f0-9]{16}))?$/);
+  if (sm) {
+    const here = await tokenId(cookie(request, COOKIE)), list = await sessionsOf(env, who);
+    if (method === 'GET' && !sm[1]) return json(list.map((x) => ({ id: x.id.slice(0, 16), name: x.agent, seen: x.seen, here: x.id === here })));
+    if (method !== 'DELETE') return fail('Introuvable', 404);
+    if (!sm[1]) { await dropSessions(env, who, here); return json({ ok: true }); }
+    const one = list.find((x) => x.id.startsWith(sm[1])); if (!one) return fail('Introuvable', 404);
+    await env.DB.prepare('DELETE FROM tp_sessions WHERE id = ?').bind(one.id).run();
     return json({ ok: true });
   }
 
@@ -450,6 +474,8 @@ export async function handle(request, env, ctx) {
       if (mine.length > 60) return fail('60 étapes au maximum');
       next = { ...cur, items: [...kept, ...mine.map((i) => ({ ...i, links: (Array.isArray(i.links) ? i.links : []).filter((l) => Array.isArray(l) && /^https?:\/\//.test(l[1])) }))] };
     } else {
+      // Un téléphone resté sur une version d'avant ne connaît pas ces réglages : son enregistrement ne les efface pas.
+      for (const k of ['pass', 'checklist']) if (!(k in next) && k in cur) next[k] = cur[k];
       // Une copie un peu ancienne ne doit pas effacer ce qu'un autre vient d'ajouter.
       const have = new Set(next.items.map((i) => i.id));
       next.items.push(...cur.items.filter((i) => i.by && i.by !== who && !have.has(i.id) && !gone.has(i.id)));

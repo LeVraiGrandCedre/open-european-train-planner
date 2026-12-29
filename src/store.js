@@ -50,6 +50,9 @@ export async function schema(env) {
     run("CREATE TABLE IF NOT EXISTS tp_members (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)"),
     run('CREATE TABLE IF NOT EXISTS tp_rate (k TEXT PRIMARY KEY, n INTEGER NOT NULL, reset_at INTEGER NOT NULL)'),
   ]);
+  // Colonnes ajoutées après coup.
+  const { results } = await run("SELECT name FROM pragma_table_info('tp_sessions')").all();
+  for (const [name, type] of [['agent', 'TEXT'], ['seen', 'INTEGER']]) if (!results.some((c) => c.name === name)) await run(`ALTER TABLE tp_sessions ADD COLUMN ${name} ${type}`).run().catch((e) => { if (!/duplicate column/i.test(e.message)) throw e; });
   ready = true;
 }
 
@@ -133,15 +136,30 @@ export async function findPerson(env, mail, code) {
   if (m && Object.hasOwn(VIEWERS, m.who)) return { who: m.who, hash: c?.who === m.who ? byCode : byMail };
   return m && c && m.who === c.who && Object.hasOwn(PEOPLE, m.who) ? { who: c.who, hash: byCode } : null;
 }
-export async function openSession(env, who, hash, seconds) {
+// Un nom d'appareil lisible, rien de plus : ni version, ni adresse.
+export const deviceName = (ua) => { const s = String(ua || ''), os = /iPhone/.test(s) ? 'iPhone' : /iPad/.test(s) ? 'iPad' : /Android/.test(s) ? 'Android' : /Mac OS/.test(s) ? 'Mac' : /Windows/.test(s) ? 'Windows' : /Linux/.test(s) ? 'Linux' : '', app = /Edg/.test(s) ? 'Edge' : /Firefox|FxiOS/.test(s) ? 'Firefox' : /CriOS|Chrome/.test(s) ? 'Chrome' : /Safari/.test(s) ? 'Safari' : ''; return [os, app].filter(Boolean).join(' · ') || null; };
+export async function openSession(env, who, hash, seconds, ua) {
   const token = randomToken(24);
-  await env.DB.prepare('INSERT INTO tp_sessions (id, ref, expires_at) VALUES (?, ?, ?)')
-    .bind(await sha256(token), `${who}:${hash.slice(0, 12)}`, Math.floor(Date.now() / 1000) + seconds).run();
+  await env.DB.prepare('INSERT INTO tp_sessions (id, ref, expires_at, agent, seen) VALUES (?, ?, ?, ?, ?)')
+    .bind(await sha256(token), `${who}:${hash.slice(0, 12)}`, Math.floor(Date.now() / 1000) + seconds, deviceName(ua), Date.now()).run();
   return token;
 }
-export async function readWho(env, token) {
+// Appareils encore valables d'une personne : une session dont l'empreinte ne correspond plus à rien est morte.
+export async function sessionsOf(env, who) {
+  const [{ results: s }, { results: c }, { results: m }] = await env.DB.batch([
+    env.DB.prepare('SELECT id, ref, agent, seen FROM tp_sessions WHERE substr(ref, 1, ?) = ? AND expires_at > ? ORDER BY seen DESC').bind(who.length + 1, `${who}:`, Math.floor(Date.now() / 1000)),
+    env.DB.prepare('SELECT code_hash h FROM tp_people WHERE id = ?').bind(who), env.DB.prepare('SELECT hash h FROM tp_mails WHERE who = ?').bind(who),
+  ]);
+  const good = new Set([...c, ...(Object.hasOwn(VIEWERS, who) ? m : [])].map((x) => x.h.slice(0, 12)));
+  return s.filter((x) => good.has(x.ref.split(':')[1]));
+}
+export const dropSessions = (env, who, keep = '') => env.DB.prepare('DELETE FROM tp_sessions WHERE substr(ref, 1, ?) = ? AND id <> ?').bind(who.length + 1, `${who}:`, keep).run();
+export const tokenId = (token) => sha256(token);
+export async function readWho(env, token, ua) {
   if (!token || !/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
-  const row = await env.DB.prepare('SELECT ref, expires_at FROM tp_sessions WHERE id = ?').bind(await sha256(token)).first();
+  const sid = await sha256(token), row = await env.DB.prepare('SELECT ref, expires_at, seen, agent FROM tp_sessions WHERE id = ?').bind(sid).first();
+  // Dernier passage : noté deux fois par jour au plus.
+  if (row && row.expires_at > Date.now() / 1000 && !(row.seen > Date.now() - 12 * 3600e3)) await env.DB.prepare('UPDATE tp_sessions SET seen = ?, agent = coalesce(agent, ?) WHERE id = ?').bind(Date.now(), deviceName(ua), sid).run();
   if (!row || row.expires_at < Date.now() / 1000) return null;
   // ref garde « personne:empreinte » : un accès recréé ou effacé coupe les anciennes sessions.
   const [who, mark] = row.ref.split(':');

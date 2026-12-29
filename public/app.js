@@ -1,10 +1,13 @@
-/* v5.3 */
+/* v5.5 */
 import { unzip } from '/zip.js';
 import * as carte from '/map.js';
 import { plan, gareOf } from '/gare.js';
-import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, sharesOf, reservable, passPlan, turn, turnText, headingOf, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, carbon, resState, legLate, weatherPlaces, spot, gates, leaveState, rideText, speedOf, topSpeed, shotAt, onLine, passing, oncomingSide, toBuy, spotsAlong, readSpots, sameName, compare, verdict, passFee, seatsGermany, isGerman, bikeRule, classLine, wagonPage } from '/calc.js';
+import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, sharesOf, reservable, passPlan, turn, turnText, headingOf, SET, onFoot, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, resState, legLate, weatherPlaces, spot, gates, leaveState, rideText, speedOf, topSpeed, shotAt, onLine, passing, oncomingSide, toBuy, spotsAlong, readSpots, sameName, compare, verdict, passFee, seatsGermany, isGerman, bikeRule, classLine, wagonPage } from '/calc.js';
+import { carbon, taken, CO2, GRID, LAND } from '/carbone.js';
 
 const $ = (s) => document.querySelector(s);
+// Couleur d'un réglage de app.css : « hue('red') ». Rien n'est écrit en dur ailleurs.
+const looks = getComputedStyle(document.documentElement), hue = (name) => looks.getPropertyValue(`--${name}`).trim();
 const main = $('#main');
 const SHELL = 'tp-shell-v1', DATA = 'tp-data-v1';
 // Personnes, envoyées par le serveur. PAIR : un ou deux voyageurs du voyage commun.
@@ -52,9 +55,9 @@ const ICONS = {
   find: 'M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13ZM15.500 15.500 20 20', money: 'M3 7h18v10H3ZM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5ZM6 12h.01M18 12h.01', plus: 'M12 5v14M5 12h14', swap: 'M8 4v15M4.500 15.500 8 19l3.500-3.500M16 20V5M12.500 8.500 16 5l3.500 3.500',
   pass: 'M4 7h16v10H4ZM8 7v10M12 11h5M12 14h3',
   repas: 'M7 3v7a2.5 2.5 0 0 1-5 0V3M4.500 3v18M20 21V3c-3 1-4.500 4-4.500 7.500V14H20', courses: 'M4 9h16l-1.500 11h-13ZM8.500 9 11 4M15.500 9 13 4', sorties: 'M4 20h16M5.500 20V10M10 20V10M14 20V10M18.500 20V10M3.500 10h17L12 4Z', divers: 'M4 4h8l8 8-8 8-8-8ZM8.500 8.500h.01',
-  close: 'M6 6l12 12M18 6 6 18',
+  close: 'M6 6l12 12M18 6 6 18', phone: 'M8 3h8a1.500 1.500 0 0 1 1.500 1.500v15A1.500 1.500 0 0 1 16 21H8a1.500 1.500 0 0 1-1.500-1.500v-15A1.500 1.500 0 0 1 8 3ZM11 18h2',
   home: 'M4 5h7v7H4ZM13 5h7v4h-7ZM13 11h7v8h-7ZM4 14h7v5H4Z',
-  leaf: 'M5 19c0-9 5-14 15-14 0 10-5 15-13 14M5 21c1-5 4-8 9-10',
+  bolt: 'M13 3 5 14h6l-1 7 8-11h-6z', drop: 'M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11Z', info: 'M12 4a8 8 0 1 0 .01 0M12 11v5M12 8v.01', leaf: 'M5 19c0-9 5-14 15-14 0 10-5 15-13 14M5 21c1-5 4-8 9-10',
   bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4ZM10 21h4',
 };
 function icon(name, deg) {
@@ -66,8 +69,8 @@ function icon(name, deg) {
   return svg;
 }
 // Une couleur par moyen de transport : elle change avec l'étape en cours.
-const TONES = [[/lyria|tgv|ice/i, '#C4231B'], [/eurostar/i, '#17296B'], [/sleeper/i, '#0F4A46'], [/scotrail/i, '#4B2E83'], [/lner|avanti/i, '#96183B']];
-const tone = (i) => (!i ? '#111111' : i.type === 'walk' ? '#0A5FCC' : i.type === 'hotel' ? '#8A4F0A' : i.type === 'train' ? TONES.find(([r]) => r.test(i.title))?.[1] || '#C4231B' : '#2A6A3C');
+const TONES = [[/lyria|tgv|ice/i, hue('red')], [/eurostar/i, hue('navy')], [/sleeper/i, hue('pine')], [/scotrail/i, hue('violet')], [/lner|avanti/i, hue('plum')]];
+const tone = (i) => (!i ? hue('black') : i.type === 'walk' ? hue('blue') : i.type === 'hotel' ? hue('brown') : i.type === 'train' ? TONES.find(([r]) => r.test(i.title))?.[1] || hue('red') : hue('star'));
 const kind = (i) => (ICONS[i.type] ? i.type : 'plan');
 
 async function api(path, options = {}, t = tid) {
@@ -107,7 +110,7 @@ function target(i) {
 function near(t) {
   if (!pos || !t?.p) return null;
   const { km, deg } = vector(pos, t.p);
-  return km > 40 ? null : { here: km < 0.15, km, deg, walk: km < 2.5 ? Math.max(1, Math.round(km * 1300 / 78)) : null, dist: far(km), dir: dir(deg) };
+  return km > 40 ? null : { here: km < SET.here, km, deg, walk: km < SET.walkMax ? onFoot(km) : null, dist: far(km), dir: dir(deg) };
 }
 // ---- boussole : la flèche suit le téléphone. L'iPhone demande une permission, au toucher seulement.
 let heading = null, sensing = false, frame = 0;
@@ -633,9 +636,10 @@ function row(i, d) {
   const s = seatOf(i), [route, svc] = split(i), night = i.type === 'hotel' && i.day < d;
   const sub = i.type === 'train' ? [svc, seatText(s)].filter(Boolean).join(' · ') : (gateTrain(i) && wayTo(gateTrain(i)) && Date.now() < startOf(gateTrain(i)) && `Pars à ${hm(wayTo(gateTrain(i)).go)} pour les contrôles`) || i.info?.[0];
   const time = i.type === 'hotel' ? (night ? '' : hm(i.start)) : i.day < d ? hm(i.stop) : hm(i.start);
-  return h('li', { class: endOf(i) < Date.now() ? 'done' : null }, h('button', { class: 'row', onclick: () => details(i) },
+  const spot_ = target(i), more_ = [spot_ && Date.now() < endOf(i) && { icon: 'out', label: 'Y aller', run: () => window.open(goUrl(spot_), '_blank', 'noopener') }, !me.viewer && i.type === 'train' && { icon: 'ticket', label: 'Billet', run: () => (docsFor(i)[0] ? openDoc(docsFor(i)[0]) : ticketWhere(i)) }, canEdit(i) && { icon: 'close', label: 'Retirer', danger: true, run: () => dropStep(i) }].filter(Boolean);
+  return swipe(h('li', { class: endOf(i) < Date.now() ? 'done' : null }, h('button', { class: 'row', onclick: () => details(i) },
     badge(i), h('span', { class: 'txt' }, h('b', {}, night ? i.title.split(' (')[0] : route), sub && h('small', {}, sub), i.warn && h('small', { class: 'warn' }, i.warn)), i.type === 'hotel' || !time ? h('time', {}, time || '') : i.day < d ? clock(i.stop, arrDelay(i)) : clock(i.start, depDelay(i))),
-    i.type !== 'train' && i.type !== 'walk' && addressOf(i) && h('a', { class: 'btn dots', 'aria-label': `Y aller : ${i.title}`, href: goUrl(target(i) || { address: addressOf(i) }), target: '_blank', rel: 'noopener noreferrer' }, icon('out')));
+    i.type !== 'train' && i.type !== 'walk' && addressOf(i) && h('a', { class: 'btn dots', 'aria-label': `Y aller : ${i.title}`, href: goUrl(target(i) || { address: addressOf(i) }), target: '_blank', rel: 'noopener noreferrer' }, icon('out'))), null, more_);
 }
 // Carte dans une fiche : lignes déjà connues, ou tracé demandé à l'ouverture.
 function sheetMap(track, load) {
@@ -857,37 +861,53 @@ const STEP = 60000;
 // Les gares d'une étape : celle où on va, puis celle d'où on vient.
 function garesOf(i) {
   const d = good(i), t = target(i), out = [];
-  const add = (name, p, quay) => { const g = gareOf(name, p); if (g && !out.some((x) => x.id === g.id)) out.push({ ...g, quay }); };
+  // Une gare sans plan dessiné garde sa carte et ses départs.
+  const add = (name, p, quay) => { const g = gareOf(name, p) || (p && name ? { id: `@${p[0].toFixed(3)},${p[1].toFixed(3)}`, label: short(name), p: p.slice(0, 2), bare: true } : null); if (g && !out.some((x) => x.id === g.id)) out.push({ ...g, quay }); };
   if (i.type === 'train') { add(i.from, i.path?.[0], d?.platform); for (const c of changesOf(i)) add(c.name, null, c.quay); add(i.to, i.path?.at(-1), d?.arrPlatform); }
   else if (i.type === 'walk') { const next = items().find((x) => x.type === 'train' && x.start && x.from === t?.name && new Date(x.start) > new Date(i.start)); add(t?.name, t?.p, next && good(next)?.platform); const prev = items().filter((x) => x.type === 'train' && x.stop && new Date(x.stop) <= new Date(i.start)).at(-1); if (prev) add(prev.to, prev.path?.at(-1), good(prev)?.arrPlatform); }
   return out;
 }
 const gareText = async (id) => { const url = `/gares/${id}.svg`, saved = await caches?.match(url).catch(() => null), res = saved || await fetch(url); if (!res.ok) throw new Error('Plan pas encore sur ce téléphone.'); return res.text(); };
-async function gareView(g, tab_ = 'plan') {
-  const dlg = $('#gare'), body = $('#gbody'), stage = h('div', { class: 'gplan' }), rail = h('div', { class: 'floors', role: 'group', 'aria-label': 'Étages' }), lines = h('div', { class: 'gmetro' });
-  let timer = null, view = null;
-  const here = h('button', { class: 'gme', 'aria-label': 'Ma position', hidden: true, onclick: () => view?.mine() }, icon('me'));
-  const locate = () => { if (!stage.isConnected) { document.removeEventListener('position', locate); return clearInterval(spot_); } here.hidden = !view?.place(pos, posAcc, !fresh()); };
+// La gare et ses abords : la vraie carte avec les arrêts de bus, le dessin des quais là où il aide, et les prochains départs.
+const METRO = /^(paris|london|berlin|hamburg|munchen|frankfurt|koln|hannover|nurnberg|praha)/;
+async function gareView(g, tab_ = 'map') {
+  const dlg = $('#gare'), body = $('#gbody'), stage = h('div', { class: 'gplan' }), rail = h('div', { class: 'floors', role: 'group', 'aria-label': 'Étages' }), lines = h('div', { class: 'gmetro' }), field = h('div', { class: 'gmap' }), drawing = h('div', {});
+  let timer = null, view = null, tab = tab_, give = null;
+  const metro = METRO.test(g.id), here = h('button', { class: 'gme', 'aria-label': 'Ma position', hidden: true, onclick: () => view?.mine() }, icon('me'));
+  const locate = () => { if (!body.contains(field)) { document.removeEventListener('position', locate); return clearInterval(spot_); } if (tab === 'map') carte.locate(pos, !fresh()); here.hidden = !view?.place(pos, posAcc, !fresh()); };
   const spot_ = setInterval(locate, 5000); document.addEventListener('position', locate);
-  const pick = (name) => { stage.parentNode.hidden = name !== 'plan'; lines.hidden = name === 'plan'; clearInterval(timer); if (name !== 'plan') { loadMetro(); timer = setInterval(() => dlg.open && !document.hidden && loadMetro(), STEP); } };
-  async function loadMetro() {
+  const pick = (name) => {
+    tab = name; field.hidden = name !== 'map'; drawing.hidden = name !== 'plan'; lines.hidden = name !== 'lines'; clearInterval(timer);
+    if (name === 'map') around(); if (name === 'plan') draw_();
+    if (name === 'lines') { load_(); timer = setInterval(() => dlg.open && !document.hidden && load_(), STEP); }
+  };
+  async function load_() {
     if (!lines.childElementCount) lines.replaceChildren(h('p', { class: 'said' }, 'Chargement…'));
-    try { lines.replaceChildren(...metroList(await api(`metro?at=${g.p.join()}`))); } catch (e) { if (!lines.querySelector('.ml')) lines.replaceChildren(h('p', { class: 'said warn' }, navigator.onLine ? e.message : 'Il faut du réseau pour les prochains passages.')); }
+    try { lines.replaceChildren(...(metro ? metroList(await api(`metro?at=${g.p.join()}`)) : [nearList(await api(`near?at=${g.p.map((x) => x.toFixed(5)).join()}`))])); } catch (e) { if (!lines.querySelector('.ml,.nlist')) lines.replaceChildren(h('p', { class: 'said warn' }, navigator.onLine ? e.message : 'Il faut du réseau pour les prochains passages.')); }
   }
-  const seg = h('div', { class: 'seg' }, [['plan', 'Plan'], ['metro', 'Métro']].map(([k, label]) => h('label', {}, h('input', { type: 'radio', name: 'gtab', checked: k === tab_, onchange: () => pick(k) }), h('span', {}, label))));
+  async function around() {
+    const d = SET.gareZoom / 111, w = d / Math.cos((g.p[0] * Math.PI) / 180), me_ = pos && fresh() && vector(pos, g.p).km < 1 ? [pos] : [];
+    give ||= carte.borrow(); carte.mount(field, true);
+    try { await carte.show({ lines: [], calls: [], stops: [[...g.p, g.label]], me: pos, focus: [[g.p[0] - d, g.p[1] - w], [g.p[0] + d, g.p[1] + w], ...me_], tight: true }, true); } catch (e) { field.replaceChildren(h('p', { class: 'said' }, e.message)); }
+  }
+  async function draw_() {
+    if (view || stage.childElementCount) return;
+    try {
+      const text = await gareText(g.id);
+      view = plan(stage, text, { quay: g.quay, metro: /berlin|hamburg|m[uü]nchen|frankfurt|koln|hannover|n[uü]rnberg/.test(g.id) ? 'U' : 'M', onlevel: (n) => { for (const b of rail.children) b.setAttribute('aria-pressed', b.dataset.n === n); } });
+      // Les étages portent le nom de ce qu'on y trouve, pas un numéro.
+      const name = (l) => (l.quays.length ? `Quais ${quaySpan(l.quays)}` : l.metro ? 'Quais du métro' : 'Accès');
+      rail.replaceChildren(...(view.levels.length > 1 ? [...view.levels].sort((a, b) => b.quays.length - a.quays.length).map((l) => { const b = h('button', { onclick: () => view.level(l.n) }, name(l)); b.dataset.n = l.n; return b; }) : []));
+      view.level(view.now()); locate(); view.reset();
+      if (g.quay && !view.found) stage.append(h('p', { class: 'gsay' }, `Quai ${g.quay} : pas repéré sur ce plan`));
+    } catch { stage.replaceChildren(h('p', { class: 'said' }, navigator.onLine ? 'Plan indisponible.' : 'Plan pas encore sur ce téléphone.')); }
+  }
+  const tabs = [['map', 'Autour'], !g.bare && ['plan', 'Quais'], ['lines', metro ? 'Métro' : 'Départs']].filter(Boolean);
+  drawing.append(rail, h('div', { class: 'gwrap' }, stage, here, h('a', { class: 'osm', href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener noreferrer' }, '© OpenStreetMap')));
   $('#gtitle').textContent = g.label;
-  body.replaceChildren(seg, rail, h('div', { class: 'gwrap' }, stage, here, h('a', { class: 'osm', href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener noreferrer' }, '© OpenStreetMap')), lines);
-  open(dlg, () => { clearInterval(timer); body.replaceChildren(); });
+  body.replaceChildren(h('div', { class: 'seg' }, tabs.map(([k, label]) => h('label', {}, h('input', { type: 'radio', name: 'gtab', checked: k === tab_, onchange: () => pick(k) }), h('span', {}, label)))), field, drawing, lines);
+  open(dlg, () => { clearInterval(timer); give?.(); body.replaceChildren(); });
   pick(tab_);
-  try {
-    const text = await gareText(g.id);
-    view = plan(stage, text, { quay: g.quay, metro: /berlin|hamburg|m[uü]nchen|frankfurt|koln|hannover|n[uü]rnberg/.test(g.id) ? 'U' : 'M', onlevel: (n) => { for (const b of rail.children) b.setAttribute('aria-pressed', b.dataset.n === n); } });
-    // Les étages portent le nom de ce qu'on y trouve, pas un numéro.
-    const name = (l) => (l.quays.length ? `Quais ${quaySpan(l.quays)}` : l.metro ? 'Quais du métro' : 'Accès');
-    rail.replaceChildren(...(view.levels.length > 1 ? [...view.levels].sort((a, b) => b.quays.length - a.quays.length).map((l) => { const b = h('button', { onclick: () => view.level(l.n) }, name(l)); b.dataset.n = l.n; return b; }) : []));
-    view.level(view.now()); locate(); view.reset();
-    if (g.quay && !view.found) stage.append(h('p', { class: 'gsay' }, `Quai ${g.quay} : pas repéré sur ce plan`));
-  } catch (e) { stage.replaceChildren(h('p', { class: 'said' }, navigator.onLine ? 'Plan indisponible.' : 'Plan pas encore sur ce téléphone.')); }
 }
 // « 1 à 8, 11, 12 »
 function quaySpan(list) {
@@ -909,21 +929,64 @@ const gareRows = (i) => garesOf(i).map((g) => act('plan', `${g.label}${g.quay ? 
 // Plans des gares du voyage gardés sur le téléphone.
 async function keepPlans() {
   if (!window.caches || !navigator.onLine) return;
-  const c = await caches.open('tp-gares-v3'), ids = new Set(items().filter((i) => i.type === 'train' && endOf(i) > Date.now()).flatMap((i) => garesOf(i).map((g) => g.id)));
+  const c = await caches.open('tp-gares-v3'), ids = new Set(items().filter((i) => i.type === 'train' && endOf(i) > Date.now()).flatMap((i) => garesOf(i).filter((g) => !g.bare).map((g) => g.id)));
   for (const id of ids) { const url = `/gares/${id}.svg`; if (!(await c.match(url))) { const res = await fetch(url, { cache: 'reload' }).catch(() => null); if (res?.ok && res.headers.get('X-App')) await c.put(url, res); } }
 }
 // ---- CO2
 const kg = (n) => (n < 10 ? n.toFixed(1).replace('.', COMMA) : String(Math.round(n)));
+// Une couleur et un signe par énergie, partout les mêmes.
+const POWER = { el: ['Électrique', 'bolt', 'green'], mix: ['Électrique et diesel', 'bolt', 'brown'], di: ['Diesel', 'drop', 'red'], road: ['Autocar', 'coach', 'brown'] };
+const kg1 = (n) => `${kg(n)} kg`, kmText = (n) => `${Math.round(n).toLocaleString('fr-CH').replace(/['\u202f\u00a0]/g, '’')} km`;
+// Tout le voyage : trajets retenus, totaux, énergies, pays traversés sous caténaire.
+function footprint() {
+  const { out, off } = taken(items()), list = out.map((i) => [i, carbon(i, me.tracks?.[i.id])]).filter(([, c]) => c), parts = {}, lands = {}, sum = (f, l = list) => l.reduce((n, [i, c]) => n + (f(c, i) || 0), 0);
+  for (const [, c] of list) { for (const [k, [km, w]] of Object.entries(c.parts)) { const p = (parts[k] ||= [0, 0]); p[0] += km; p[1] += w; } for (const [l, km] of Object.entries(c.lands)) lands[l] = (lands[l] || 0) + km; }
+  const long = list.filter(([, c]) => c.plane), past = long.filter(([i]) => endOf(i) < Date.now());
+  return { list, off, parts, lands, km: sum((c) => c.km), train: sum((c) => c.train), byRail: sum((c) => c.train, long), byAir: sum((c) => c.plane, long), long: long.length, saved: sum((c) => c.plane - c.train, past) };
+}
+const mainPower = (c) => Object.entries(c.parts).sort((a, b) => b[1][0] - a[1][0])[0]?.[0] || 'el';
+const powerIcon = (k) => { const x = h('span', { class: 'pw', role: 'img', 'aria-label': POWER[k][0] }, icon(POWER[k][1])); x.style.background = `var(--${POWER[k][2]})`; return x; };
+const strip = (parts, by) => h('div', { class: 'strip', 'aria-hidden': 'true' }, ['el', 'mix', 'di', 'road'].filter((k) => parts[k]).map((k) => { const i = h('i', {}); i.style.flex = Math.max(parts[k][by], 0.0001); i.style.background = `var(--${POWER[k][2]})`; return i; }));
+const versus = (f) => f.long > 0 && h('div', { class: 'vs' }, [['Train', f.byRail, 'green'], ['Avion', f.byAir, 'red']].map(([label, n, c]) => { const bar = h('i', {}); bar.style.width = `${Math.max(2, (100 * n) / f.byAir)}%`; bar.style.background = `var(--${c})`; return h('p', {}, h('span', {}, label), h('span', { class: 'jauge' }, bar), h('b', {}, kg1(n))); }));
 function carbonSheet() {
-  const list = items().map((i) => [i, carbon(i, me.tracks?.[i.id])]).filter(([, c]) => c), sum = (l, k) => l.reduce((n, [, c]) => n + (c[k] || 0), 0);
-  const long = list.filter(([, c]) => c.plane), train = sum(list, 'train'), a = sum(long, 'train'), b = sum(long, 'plane'), done = long.filter(([i]) => endOf(i) < Date.now()), saved = sum(done, 'plane') - sum(done, 'train');
-  const bar = (n, max, color) => { const x = h('i', {}); x.style.width = `${Math.max(1, (100 * n) / max)}%`; x.style.background = color; return x; };
-  const line = (label, n, max, color, pic) => { const g = h('span', { class: 'badge' }, icon(pic)); g.style.background = color; return h('li', {}, g, h('div', {}, h('p', {}, h('b', {}, label), h('span', {}, `${kg(n)} kg`)), bar(n, max, color))); };
-  const top_ = Math.max(...list.map(([, c]) => c.train));
-  sheet('CO₂ du voyage', h('p', { class: 'eco' }, h('b', {}, `${kg(train)} kg`), h('span', {}, `par personne, ${Math.round(sum(list, 'km')).toLocaleString('fr-CH')} km en train`)),
-    b > 0 && [h('ul', { class: 'split' }, line('En train', a, b, '#1E5B45', 'leaf'), line('En avion', b, b, '#C4231B', 'out')), h('p', { class: 'note' }, `Sur les ${long.length} trajets de plus de 300 km.${saved >= 1 ? ` Déjà ${kg(saved)} kg évités.` : ''}`)],
-    h('ul', { class: 'legs-eco' }, list.map(([i, c]) => h('li', {}, h('span', {}, split(i)[0]), h('b', {}, `${kg(c.train)} kg`), bar(c.train, top_, '#1E5B45')))),
-    h('p', { class: 'note small' }, 'Ordre de grandeur. Facteurs : SNCF Voyageurs, ADEME, gouvernement britannique 2026. Un train de nuit ou diesel émet plus que la moyenne utilisée.'));
+  const f = footprint(), byDay_ = new Map();
+  for (const x of f.list) byDay_.set(x[0].day, [...(byDay_.get(x[0].day) || []), x]);
+  const total = Math.max(0.001, f.train), top_ = Math.max(...[...byDay_.values()].map((l) => l.reduce((n, [, c]) => n + c.train, 0)), 0.001), kinds = ['el', 'mix', 'di', 'road'].filter((k) => f.parts[k]), land = Object.entries(f.lands).filter(([, km]) => km > 5).sort((a, b) => b[1] - a[1]), dirt = Math.max(...land.map(([c]) => GRID[c] || 0), 1);
+  const what = (c) => { const k = Object.keys(c.parts); return k.length > 1 ? k.map((x, n) => `${n ? POWER[x][0].toLowerCase() : POWER[x][0]} ${kmText(c.parts[x][0])}`).join(', ') : `${POWER[k[0]]?.[0]}${c.sure ? '' : ', supposé'}, ${kmText(c.km)}`; };
+  sheet('CO₂ du voyage', h('p', { class: 'eco' }, h('b', {}, kg1(f.train)), h('span', {}, `par personne, ${kmText(f.km)}`)), versus(f),
+    f.long > 0 && h('p', { class: 'note' }, `Trajets de plus de ${CO2.planeFrom} km seulement.${f.saved >= 1 ? ` Déjà ${kg1(f.saved)} évités.` : ''}`),
+    h('h3', { class: 'group' }, 'Énergie'), h('div', { class: 'energy' }, h('small', {}, 'Kilomètres'), strip(f.parts, 0), h('small', {}, 'CO₂'), strip(f.parts, 1)),
+    h('ul', { class: 'kinds' }, kinds.map((k) => h('li', {}, powerIcon(k), h('b', {}, POWER[k][0]), h('span', {}, kmText(f.parts[k][0])), h('span', {}, kg1(f.parts[k][1])), h('small', {}, `${Math.round((f.parts[k][1] * 1000) / f.parts[k][0])} g/km`)))),
+    h('h3', { class: 'group' }, 'Jour par jour'), h('div', { class: 'ecodays' }, [...byDay_].map(([d, l]) => { const n = l.reduce((s, [, c]) => s + c.train, 0), bar = h('i', {}), sum_ = {}; bar.style.width = `${Math.max(1.5, (100 * n) / top_)}%`;
+      for (const [, c] of l) for (const [k, [km, w]] of Object.entries(c.parts)) { const p = (sum_[k] ||= [0, 0]); p[0] += km; p[1] += w; }
+      const st = strip(sum_, 1); st.style.width = bar.style.width;
+      return h('details', {}, h('summary', {}, h('span', { class: 'when' }, dayShort(d)), h('span', { class: 'cnt' }, `${l.length} trajet${l.length > 1 ? 's' : ''}`), h('b', {}, kg1(n)), st),
+        h('ul', {}, l.map(([i, c]) => h('li', {}, powerIcon(mainPower(c)), h('div', {}, h('b', {}, split(i)[0]), h('small', {}, what(c)), h('small', {}, c.by.join(', '))), h('span', {}, kg1(c.train)))))); })),
+    f.off.length > 0 && h('p', { class: 'note' }, `Pas compté, car à la même heure qu’un autre train : ${f.off.map((i) => split(i)[0]).join(', ')}.`),
+    land.length > 0 && [h('h3', { class: 'group' }, 'Électricité des pays traversés'), h('ul', { class: 'grid' }, land.map(([c, km]) => { const bar = h('i', {}); bar.style.width = `${Math.max(3, (100 * GRID[c]) / dirt)}%`; bar.style.background = GRID[c] < 100 ? 'var(--green)' : GRID[c] < 300 ? 'var(--brown)' : 'var(--red)'; return h('li', {}, h('b', {}, LAND[c]), h('span', {}, `${GRID[c]} g/kWh`), h('span', { class: 'jauge' }, bar), h('small', {}, kmText(km))); }))],
+    h('details', { class: 'more' }, h('summary', {}, icon('info'), h('span', {}, 'D’où viennent les chiffres')), h('div', { class: 'srcs' },
+      h('p', {}, 'Britanniques : Office of Rail and Road, avril 2025 à mars 2026, par compagnie. L’électrique et le diesel sont séparés d’après leurs émissions par voiture.'), h('p', {}, 'TGV : SNCF Voyageurs 2026. TER et Intercités : ADEME.'), h('p', {}, `Autres trains électriques : ${CO2.wh} Wh par personne et par km (EcoPassenger), multipliés par l’électricité de chaque pays traversé (Ember, 2025, cycle de vie).`), h('p', {}, `Diesel sans chiffre officiel : ${CO2.diesel} g/km. Avion : ${Math.round(CO2.plane)} g/km, gouvernement britannique 2026, traînées comprises.`), h('p', {}, 'Ordre de grandeur : ces sources ne comptent pas toutes l’amont de la même façon. « Supposé » : ligne sans information sur son énergie.'))));
+}
+// ---- bilan : ce qui concerne tout le voyage, sans passer par un menu
+function viewBilan() {
+  const f = footprint(), p = passNow(), lands = Object.keys(f.lands).length, trains = f.list.length, mapNote = h('small', {}, '…'), check = me.trip?.checklist || [], done = () => check.filter((_, n) => store(`tp-check-${me.who}-${n}`) === '1').length;
+  carte.missing(mapPoints()).catch(() => 1).then((n) => { if (mapNote.textContent === '…') mapNote.textContent = n ? 'Télécharger' : '✓'; });
+  const note = h('small', {}, `${done()} sur ${check.length}`), [tone_, say] = p ? passState(p) : [];
+  return h('section', { class: 'panel bilan' },
+    trains > 0 && h('button', { class: 'bcard eco1', onclick: carbonSheet }, h('span', { class: 'bh' }, icon('leaf'), 'CO₂ par personne', icon('next')), h('b', { class: 'big' }, kg1(f.train)), versus(f), strip(f.parts, 0), h('span', { class: 'keys' }, ['el', 'mix', 'di', 'road'].filter((k) => f.parts[k]).map((k) => { const dot = h('i', {}); dot.style.background = `var(--${POWER[k][2]})`; return h('span', {}, dot, `${POWER[k][0]} ${Math.round((100 * f.parts[k][0]) / f.km)} %`); }))),
+    trains > 0 && h('div', { class: 'bstats' }, [[kmText(f.km), 'parcourus'], [String(trains), `train${trains > 1 ? 's' : ''}`], [String(lands), 'pays']].map(([n, t]) => h('p', {}, h('b', {}, n), h('span', {}, t)))),
+    p && h('button', { class: `bcard pday ${tone_}`, onclick: passSheet }, h('span', { class: 'bh' }, icon('pass'), 'Jours du pass', icon('next')), h('b', {}, say), h('div', { class: 'pdots', 'aria-hidden': 'true' }, [...p.list.map((x) => x.state), ...Array(Math.max(0, p.free)).fill('free')].map((k, n) => h('i', { class: `${k}${n >= p.total ? ' over' : ''}` })))),
+    h('div', { class: 'menu' },
+      trains > 0 && !me.viewer && !p && act('pass', 'Jours du pass', { onclick: passSheet }),
+      trains > 0 && !me.viewer && act('money', 'Pass ou billets', { onclick: priceSheet }),
+      check.length > 0 && h('button', { onclick: () => sheet('À prendre', h('div', { class: 'menu' }, check.map((t, n) => { const box = h('input', { type: 'checkbox', onchange: (e) => { store(`tp-check-${me.who}-${n}`, e.target.checked ? '1' : ''); note.textContent = `${done()} sur ${check.length}`; } }); box.checked = store(`tp-check-${me.who}-${n}`) === '1'; return h('label', { class: 'check' }, box, t); }))) }, icon('ok'), h('span', {}, 'À prendre'), note),
+      !me.guest && act('person', me.viewer ? 'Personnes' : 'Nom, personnes et droits', { onclick: () => manage(tid) }),
+      h('button', { onclick: async (e) => {
+        const b = e.currentTarget; b.disabled = true;
+        try { await carte.download(mapPoints(), (n, all) => { mapNote.textContent = `${n}/${all}`; }); mapNote.textContent = '✓'; } catch (err) { mapNote.textContent = err.message; }
+        b.disabled = false;
+      } }, icon('map'), h('span', {}, 'Carte hors ligne'), mapNote),
+      me.guest && act('person', 'Mon compte', { onclick: account })));
 }
 const act = (name, label, props) => h(props.href ? 'a' : 'button', props, icon(name), h('span', {}, label), icon(props.href ? 'out' : 'next'));
 const copyRow = (label, value) => {
@@ -950,7 +1013,7 @@ function details(i) {
       i.type !== 'train' && addressOf(i) && act('plan', addressOf(i), { href: goUrl({ address: addressOf(i) }), target: '_blank', rel: 'noopener noreferrer' }),
       i.type === 'train' && i.stop && (!me.viewer || i.spots?.length > 0) && act('eye', i.spots?.length ? `Repères (${i.spots.length})` : 'Repères sur la ligne', { onclick: () => spotSheet(i.id) }),
       t?.p && act('find', 'Trajet jusqu’ici', { onclick: () => { search.to = { name: t.name, lat: t.p[0], lon: t.p[1] }; search.from = null; back(); go('go'); find(); } }),
-      i.legs && i.legs.length > 1 && act('route', 'Correspondances', { onclick: () => sheet('Correspondances', legsView(i.legs)) }),
+      i.legs && i.legs.length > 1 && act('route', 'Correspondances', { onclick: () => sheet('Correspondances', journey(i.legs)) }),
       !me.viewer && gbSeat(i) && h('button', { onclick: () => gbSheet(i, gbSeat(i)) }, icon('coach'), h('span', {}, 'Réserver une place', h('small', { class: 'sub' }, 'Facultatif, gratuit avec un pass')), icon('next')),
       unitRow(i),
       known && act('board', `Départs à ${i.live.type === 'ch' ? i.live.from.split(' ')[0] : i.from}`, { onclick: () => board(i) }),
@@ -1012,8 +1075,8 @@ function tools(i) {
     shared() && tool('money', 'Dépense', () => costForm()));
 }
 function viewEnd() {
-  const list = items().map((i) => carbon(i, me.tracks?.[i.id])).filter(Boolean), sum = (k) => Math.round(list.reduce((n, c) => n + (c[k] || 0), 0));
-  return h('article', { class: 'hero card', onclick: carbonSheet }, h('p', { class: 'tag' }, 'Terminus'), h('p', { class: 'count' }, h('b', {}, `${chf(sum('km')).slice(0, -3)} km`), h('span', {}, `en ${list.length} trains`)), h('p', { class: 'say' }, `${sum('train')} kg de CO₂${sum('plane') > sum('train') ? `, contre ${sum('plane')} kg en avion` : ''}.`));
+  const f = footprint();
+  return h('article', { class: 'hero card', onclick: carbonSheet }, h('p', { class: 'tag' }, 'Terminus'), h('p', { class: 'count' }, h('b', {}, kmText(f.km)), h('span', {}, `en ${f.list.length} trains`)), h('p', { class: 'say' }, `${Math.round(f.train)} kg de CO₂${f.byAir > f.byRail ? `, contre ${Math.round(f.byAir + f.train - f.byRail)} kg avec l’avion` : ''}.`));
 }
 function viewDay() {
   if (!me.trip?.items.length) return h('section', { class: 'panel' }, h('p', { class: 'empty' }, tid === 'main' ? 'Aucun voyage.' : 'Rien pour l’instant.'),
@@ -1144,11 +1207,50 @@ function trust(r) {
   if (t.some((l) => l.checked === false)) return h('small', { class: 'warn' }, 'Introuvable dans l’horaire officiel');
   return null;
 }
-const legsView = (legs) => h('ul', { class: 'legs' }, legs.map((l) => h('li', { class: l.mode },
-  h('time', {}, hm(l.start), late(l.depDelay)), h('div', { class: 'ico' }, modeIcon(l.mode)),
-  l.mode === 'walk' ? h('div', {}, h('p', {}, `${mins(l)} min à pied`)) : h('div', {},
-    h('b', {}, l.from, l.platform && h('span', { class: 'quay' }, h('small', {}, 'Quai '), l.platform)), h('p', {}, [l.line || l.operator || MODE[l.mode], l.headsign && `vers ${l.headsign}`].filter(Boolean).join(' ')), l.cancelled && h('p', { class: 'warn' }, 'Supprimé'), l.checked === false && h('p', { class: 'warn' }, 'Introuvable dans l’horaire officiel'),
-    h('b', {}, `${hm(l.stop)} ${l.to}`, l.arrPlatform && h('span', { class: 'quay' }, h('small', {}, 'Quai '), l.arrPlatform))))));
+// Une couleur par train ou par bus, la même sur la carte et dans la liste.
+const TINT = [1, 2, 3, 4, 5, 6].map((n) => hue(`leg-${n}`));
+const shapeQuery = (legs) => `shape?${new URLSearchParams({ legs: legs.map((l) => [l.mode, ...l.a, ...l.b].map((x) => (typeof x === 'number' ? x.toFixed(5) : x)).join() + `,${new Date(l.start).toISOString()}`).join(';') })}`;
+// Carte et étapes liées : toucher une étape la montre seule, avec ses arrêts ; la retoucher rend tout le trajet.
+function journey(legs, real = legs) {
+  const near_ = legs.every((l) => l.a && l.b), rides = legs.filter((l) => l.mode !== 'walk'), tint = (l) => (l.mode === 'walk' ? hue('soft') : TINT[rides.indexOf(l) % TINT.length]);
+  let lines = null, on = null;
+  const host = near_ && h('div', { class: 'mini big' }), all = h('button', { class: 'whole', hidden: true, onclick: () => pick_(null) }, 'Tout le trajet');
+  const rows = real.map((r, n) => {
+    const l = legs[n], quay = (x) => x && h('span', { class: 'quay' }, h('small', {}, 'Quai'), x), stops_ = h('ul', { class: 'lstops', hidden: true }), count = h('small', { class: 'lcount' });
+    const li = h('li', { class: l.mode }, h('time', {}, hm(r.start), late(r.depDelay)), h('div', { class: 'ico' }, modeIcon(l.mode)),
+      l.mode === 'walk' ? h('div', {}, h('p', {}, `${mins(r)} min à pied`)) : h('div', {},
+        h('b', {}, r.from, quay(r.platform)), h('button', { class: 'lmid', 'aria-expanded': 'false', onclick: () => pick_(on === n ? null : n) }, h('span', {}, [l.line || l.operator || MODE[l.mode], l.headsign && `vers ${l.headsign}`].filter(Boolean).join(' '), count), host && icon('map')),
+        l.cancelled && h('p', { class: 'warn' }, 'Supprimé'), l.checked === false && h('p', { class: 'warn' }, 'Introuvable dans l’horaire officiel'), stops_,
+        h('b', {}, `${hm(r.stop)} ${r.to}`, quay(r.arrPlatform))));
+    li.style.setProperty('--leg', tint(l)); li.stops_ = stops_; li.count = count;
+    return li;
+  });
+  // Où l'on monte, où l'on change, où l'on descend.
+  const pins = () => { const out = []; for (const l of rides) { const last = out.at(-1); if (!last || vector(last, l.a).km > 1) out.push([...l.a, short(l.from)]); out.push([...l.b, short(l.to)]); } return out; };
+  const show_ = (move) => {
+    if (!host?.isConnected || !lines) return;
+    const sel = on == null ? null : lines[on], view = lines.map((l, n) => Object.assign([...l], { walk: legs[n].mode === 'walk', color: tint(legs[n]), dim: on != null && on !== n }));
+    // L'étape choisie se dessine par-dessus les autres.
+    if (on != null) view.push(...view.splice(on, 1));
+    return carte.show({ lines: view, calls: sel?.calls || [], stops: on == null ? pins() : [[...legs[on].a, short(legs[on].from)], [...legs[on].b, short(legs[on].to)]], me: pos, focus: sel || lines.flat(), tight: true }, move);
+  };
+  function pick_(n) {
+    on = n; all.hidden = n == null;
+    rows.forEach((li, k) => { li.classList.toggle('sel', k === n); li.classList.toggle('dim', n != null && k !== n); li.stops_.hidden = k !== n || !li.stops_.children.length; li.querySelector('.lmid')?.setAttribute('aria-expanded', String(k === n)); });
+    show_(true)?.catch(() => {});
+    if (n != null) $('#sheet').scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+  if (host) setTimeout(async () => {
+    try {
+      const got = await api(shapeQuery(legs));
+      if (!host.isConnected) return;
+      lines = got.map((x) => Object.assign(x.g ? decode(x.g, x.p) : x.line, { calls: x.calls || [] }));
+      got.forEach((x, n) => { if (!x.calls) return; rows[n].count.textContent = x.calls.length ? `${x.calls.length} arrêt${x.calls.length > 1 ? 's' : ''} entre les deux` : 'Direct'; rows[n].stops_.replaceChildren(...x.calls.map((c) => h('li', {}, h('time', {}, c[4] || c[3]), c[0]))); });
+      carte.mount(host, true); await show_(true); host.append(all);
+    } catch { host.remove(); }
+  }, 0);
+  return [host, h('ul', { class: 'legs' }, rows)];
+}
 // Où acheter : une ligne par vendeur. Sans clé ni commission, on ne connaît pas les prix : la compagnie évite au moins les frais des revendeurs.
 const advance = (op) => op && ([[/lner|north eastern/i, 'LNER', 'https://www.lner.co.uk/'], [/scotrail/i, 'ScotRail', 'https://www.scotrail.co.uk/'], [/avanti/i, 'Avanti', 'https://www.avantiwestcoast.co.uk/'], [/lumo/i, 'Lumo', 'https://www.lumo.co.uk/']].find(([re]) => re.test(op))?.slice(1) || ['National Rail', 'https://www.nationalrail.co.uk/']);
 function buyRows(legs) {
@@ -1230,20 +1332,75 @@ function importSpots(i) {
   area.oninput = look; file.onchange = async () => { const f = file.files[0]; if (!f) return; if (f.size > 2e6) return alert('2 Mo au maximum'); area.value = await f.text(); look(); };
   sheet('Importer des lieux', h('p', { class: 'note' }, 'Un fichier de carte (Google My Maps en KML, GPX, GeoJSON) ou une ligne par lieu : nom, latitude, longitude.'), file, area, say, h('div', { class: 'acts' }, go_));
 }
-function openRoute(r) {
-  const ride = r.legs.filter((l) => l.mode !== 'walk'), a = ride[0], b = ride.at(-1), name = (p, x) => (p?.name || x).replace(/ \(.*/, '');
-  const s = timesOf(r);
-  sheet(`${hm(s.start)} → ${hm(s.stop)}`, sheetMap(null, async () => {
-    const f = search.from || { lat: pos[0], lon: pos[1] }, at = (p) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
-    return (await api(`shape?${new URLSearchParams({ from: at(f), to: at(search.to), time: new Date(r.start).toISOString() })}`)).map((l) => Object.assign(decode(l.g, l.p), { walk: l.mode === 'walk' }));
-  }), legsView(s.legs), passWarn(r.legs), bikeRows(r.legs), buyRows(r.legs), a && !me.guest && h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => {
-    const single = ride.length === 1;
-    addTo({
-      id: `x${Date.now().toString(36)}`, by: me.who, custom: true, type: 'train', day: a.start.slice(0, 10), title: `${single ? /^[A-Z]{2,}\s?\d/.test(a.line || '') && !a.crs ? a.line : a.line && a.operator && !a.line.includes(a.operator) ? `${a.operator} ${a.line}` : a.operator || a.line : 'Trajet'} · ${name(search.from, a.from)} → ${name(search.to, b.to)}`,
-      from: a.from, to: b.to, start: a.start, stop: b.stop, path: [a.a, ...(single ? [] : ride.slice(1).map((l) => l.a)), b.b], info: single ? [] : [`${ride.length - 1} changement${ride.length > 2 ? 's' : ''}`], legs: r.legs, live: a.ch && b.chTo ? { type: 'ch', from: a.from, to: b.to } : single && a.crs && b.crsTo ? { type: 'uk', from: a.crs, to: b.crsTo } : { type: 'ti' },
-    }, name(search.to, b.to));
-  } }, icon('plus'), 'Ajouter au voyage')));
+// Le trajet cherché, tel qu'il se range dans un voyage.
+function itemOf(r) {
+  const ride = r.legs.filter((l) => l.mode !== 'walk'), a = ride[0], b = ride.at(-1), name = (p, x) => (p?.name || x).replace(/ \(.*/, ''); if (!a) return null;
+  const single = ride.length === 1;
+  return [{
+    id: `x${Date.now().toString(36)}`, by: me.who, custom: true, type: 'train', day: a.start.slice(0, 10), title: `${single ? /^[A-Z]{2,}\s?\d/.test(a.line || '') && !a.crs ? a.line : a.line && a.operator && !a.operator.includes(a.line) && !a.line.includes(a.operator) ? `${a.operator} ${a.line}` : a.operator || a.line : 'Trajet'} · ${name(search.from, a.from)} → ${name(search.to, b.to)}`,
+    from: a.from, to: b.to, start: a.start, stop: b.stop, path: [a.a, ...(single ? [] : ride.slice(1).map((l) => l.a)), b.b], info: single ? [] : [`${ride.length - 1} changement${ride.length > 2 ? 's' : ''}`], legs: r.legs, live: a.ch && b.chTo ? { type: 'ch', from: a.from, to: b.to } : single && a.crs && b.crsTo ? { type: 'uk', from: a.crs, to: b.crsTo } : { type: 'ti' },
+  }, name(search.to, b.to)];
 }
+const already = (r) => { const a = r.legs.find((l) => l.mode !== 'walk'); return !!a && items().some((i) => i.type === 'train' && i.start === a.start && i.from === a.from); };
+function openRoute(r) {
+  const s = timesOf(r), it = !me.guest && itemOf(r);
+  sheet(`${hm(s.start)} → ${hm(s.stop)}`, journey(r.legs, s.legs), passWarn(r.legs), bikeRows(r.legs), buyRows(r.legs), it && h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => addTo(...it) }, icon('plus'), 'Ajouter au voyage')));
+}
+// ---- glisser une ligne : à droite l'action directe, à gauche les autres. Toucher la ligne ouvre toujours sa fiche.
+let swiping = false, opened = null;
+const rest = (face) => setTimeout(() => { if (opened !== face && !swiping) face.parentNode?.classList.remove('moving'); }, 260);
+const shut = () => { if (!opened) return; const o = opened; opened = null; o.classList.add('snap'); o.style.transform = ''; rest(o); };
+document.addEventListener('touchstart', (e) => { if (opened && !opened.parentNode.contains(e.target)) shut(); }, { passive: true });
+// go : { icon, label, run }, more : [{ icon, label, run, danger }]
+function swipe(li, go_, more_ = []) {
+  if (!go_ && !more_.length) return li;
+  const face = h('div', { class: 'sface' }, ...li.childNodes), W = more_.length * SET.tab;
+  const left = go_ && h('div', { class: 'sgo', 'aria-hidden': 'true' }, icon(go_.icon), h('span', {}, go_.label)), right = more_.length > 0 && h('div', { class: 'smore' }, more_.map((m) => h('button', { class: m.danger ? 'danger' : null, tabindex: '-1', onclick: (e) => { e.stopPropagation(); shut(); m.run(); } }, icon(m.icon), h('span', {}, m.label))));
+  li.classList.add('swipe'); li.replaceChildren(...[left, right, face].filter(Boolean));
+  let x0 = 0, y0 = 0, dx = 0, base = 0, state = null;
+  const put = (x) => { face.style.transform = x ? `translateX(${x}px)` : ''; };
+  face.addEventListener('touchstart', (e) => { if (e.touches.length !== 1) { state = 'no'; return; } x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; base = opened === face ? -W : 0; state = null; face.classList.remove('snap'); }, { passive: true });
+  face.addEventListener('touchmove', (e) => {
+    if (state === 'no') return;
+    dx = e.touches[0].clientX - x0; const dy = e.touches[0].clientY - y0;
+    if (!state) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      // Le défilement vertical garde la main, et un sens sans action laisse passer le geste.
+      if (Math.abs(dx) < 1.4 * Math.abs(dy) || (dx > 0 && !go_ && !base) || (dx < 0 && !W)) { state = 'no'; return; }
+      state = 'on'; swiping = true; from = null; li.classList.add('moving'); if (opened && opened !== face) shut();
+    }
+    if (e.cancelable) e.preventDefault();
+    let x = base + dx; if (x > 0 && !go_) x = 0;
+    if (x < -W) x = -W + (x + W) * 0.25; if (x > 120) x = 120 + (x - 120) * 0.3;
+    li.classList.toggle('armed', !!go_ && x > SET.go); put(x);
+  }, { passive: false });
+  const end = (e) => {
+    if (state !== 'on') { state = null; return; }
+    state = null; swiping = false; face.classList.add('snap'); const x = base + dx, run = go_ && x > SET.go && e.type === 'touchend'; li.classList.remove('armed');
+    if (!run && x < -W / 2 && W) { opened = face; put(-W); } else { if (opened === face) opened = null; put(0); rest(face); }
+    // Le doigt levé après un glissement n'est pas un appui.
+    face.addEventListener('click', stop, { capture: true, once: true }); setTimeout(() => face.removeEventListener('click', stop, { capture: true }), 350);
+    if (run) { store('tp-glisse', '1'); go_.run(); }
+  };
+  const stop = (e) => { e.preventDefault(); e.stopPropagation(); };
+  face.addEventListener('touchend', end); face.addEventListener('touchcancel', end);
+  // Ligne ouverte : l'appui la referme.
+  face.addEventListener('click', (e) => { if (opened === face) { stop(e); shut(); } }, true);
+  return li;
+}
+// Message bref, avec de quoi revenir en arrière.
+let toastTimer = 0;
+function toast(text, label, run) {
+  clearTimeout(toastTimer); $('#toast')?.remove();
+  const el = h('div', { id: 'toast', role: 'status' }, h('span', {}, text), label && h('button', { onclick: () => { el.remove(); run(); } }, label));
+  document.body.append(el); toastTimer = setTimeout(() => el.remove(), SET.toast);
+}
+const dayShort = (d) => `${Number(d.slice(8)) === 1 ? '1er' : Number(d.slice(8))} ${new Intl.DateTimeFormat(document.documentElement.lang === 'en' ? 'en-GB' : 'fr-CH', { month: 'long', timeZone: 'UTC' }).format(new Date(`${d}T12:00Z`))}`;
+async function quietSave(trip) { await post('trip', trip, 'PUT'); await load(); if (!stack.length) render(); }
+const dropStep = (i) => {
+  if (docsFor(i).length && !confirm(`Retirer « ${i.title} » ? Son billet reste dans le portefeuille.`)) return;
+  quietSave({ ...me.trip, gone: [i.id], items: me.trip.items.filter((x) => x.id !== i.id) }).then(() => toast('Étape retirée', 'Annuler', () => quietSave({ ...me.trip, items: [...me.trip.items.filter((x) => x.id !== i.id), i] }).catch((e) => alert(e.message)))).catch((e) => alert(e.message));
+};
 // ---- vélo : les horaires publics disent mal qui l'accepte, alors on applique les règles des compagnies.
 const bike = () => store('tp-velo') || '';
 const bikeWord = { no: 'refusé', book: 'à réserver', ok: 'accepté', ask: 'à vérifier' };
@@ -1282,12 +1439,13 @@ function viewGo() {
   h('section', { class: 'panel' },
     search.error && h('p', { class: 'warn' }, search.error, search.saved && ` Résultat de ${new Date(search.saved).toTimeString().slice(0, 5)} :`),
     list === 'wait' ? h('p', { class: 'empty', role: 'status' }, 'Recherche…')
-      : list ? list.length ? [!search.saved && h('button', { class: 'line more', disabled: !!search.more, onclick: () => more(false) }, search.more === 'before' ? 'Recherche…' : 'Plus tôt'), h('ul', { class: 'routes' }, byDay(list, (r) => {
+      : list ? list.length ? [!search.saved && h('button', { class: 'line more', disabled: !!search.more, onclick: () => more(false) }, search.more === 'before' ? 'Recherche…' : 'Plus tôt'), !me.guest && !store('tp-glisse') && h('p', { class: 'note hint' }, 'Glisse un trajet vers la droite pour l’ajouter.'), h('ul', { class: 'routes' }, byDay(list, (r) => {
         const s = timesOf(r), ride = r.legs.filter((l) => l.mode !== 'walk'), first = ride[0], off = r.legs.some((l) => l.cancelled);
-        return h('li', { class: off ? 'done' : null }, h('button', { onclick: () => openRoute(r) },
+        const it = !me.guest && !off && itemOf(r), has = already(r);
+        return swipe(h('li', { class: off ? 'done' : null }, h('button', { onclick: () => openRoute(r) },
           h('span', { class: 'rt' }, h('b', {}, `${hm(s.start)} → ${hm(s.stop)}`), h('span', {}, span(new Date(s.stop) - new Date(s.start)))),
           h('span', { class: 'chain' }, s.legs.filter((l) => l.mode !== 'walk' || mins(l) > 4).map((l) => h('span', { class: l.mode }, modeIcon(l.mode), l.mode === 'walk' ? `${mins(l)}` : (l.line || l.operator.split(' ')[0]).slice(0, 16)))),
-          first && h('small', {}, `${hm(first.start)} ${first.from}${first.platform ? `, quai ${first.platform}` : ''}`, late(first.depDelay)), off ? h('small', { class: 'warn' }, 'Un train est supprimé') : [trust(r), bikeNote(r)]));
+          first && h('small', {}, `${hm(first.start)} ${first.from}${first.platform ? `, quai ${first.platform}` : ''}`, late(first.depDelay)), off ? h('small', { class: 'warn' }, 'Un train est supprimé') : [has && h('small', { class: 'has' }, icon('ok'), 'Dans ton voyage'), trust(r), bikeNote(r)])), it && !has && { icon: 'plus', label: 'Ajouter', run: () => addTo(...it, true) }, [{ icon: 'ticket', label: 'Billet', run: () => sheet('Billet', buyRows(r.legs) || h('p', { class: 'said' }, 'Aucun billet à acheter sur ce trajet.')) }, { icon: 'out', label: 'Partager', run: () => shareRoute(r) }]);
       })), !search.saved && h('button', { class: 'line more', disabled: !!search.more, onclick: () => more(true) }, search.more === 'after' ? 'Recherche…' : 'Plus tard')] : !search.error && h('p', { class: 'empty' }, search.coach ? 'Aucun trajet trouvé.' : 'Aucun train. Essaie avec les autocars.')
         : [nearbyView(), h('div', { class: 'menu' }, known().slice(-9).map((p) => h('button', { onclick: () => { search.to = p; find(); } }, icon(p.stop ? 'train' : 'hotel'), h('span', {}, p.name), icon('next'))))],
     list && list !== 'wait' && h('p', { class: 'credit' }, h('a', { href: 'https://transitous.org/sources/', target: '_blank', rel: 'noopener noreferrer' }, 'Horaires : Transitous')))];
@@ -1316,7 +1474,7 @@ async function keep(c) {
   try { await flush(); await load(); } catch (e) { if (e.message !== 'Pas de réseau') alert(e.message); }
 }
 const choice = (name, list, value) => h('div', { class: 'seg', role: 'radiogroup' }, list.map(([v, t]) => h('label', {}, h('input', { type: 'radio', name, value: v, checked: v === value }), h('span', {}, t))));
-const CAT = { transport: ['Transport', 'train', '#C4231B'], logement: ['Logement', 'hotel', '#8A4F0A'], repas: ['Repas', 'repas', '#1E5B45'], courses: ['Courses', 'courses', '#4B2E83'], sorties: ['Sorties', 'sorties', '#0A5FCC'], divers: ['Divers', 'divers', '#5E5E5A'], versement: ['Versement', 'swap', '#141414'] };
+const CAT = { transport: ['Transport', 'train', hue('red')], logement: ['Logement', 'hotel', hue('brown')], repas: ['Repas', 'repas', hue('green')], courses: ['Courses', 'courses', hue('violet')], sorties: ['Sorties', 'sorties', hue('blue')], divers: ['Divers', 'divers', hue('soft')], versement: ['Versement', 'swap', hue('ink')] };
 const catOf = (c) => (isTransfer(c) ? 'versement' : CAT[c.cat] ? c.cat : guess(c.title));
 const catBadge = (k) => { const b = h('span', { class: 'badge' }, icon(CAT[k][1])); b.style.background = CAT[k][2]; return b; };
 const newId = () => `c${crypto.randomUUID().slice(0, 13)}`;
@@ -1413,9 +1571,9 @@ function viewCosts() {
     h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => costForm() }, icon('plus'), 'Ajouter'), !even && h('button', { class: 'line', onclick: () => transferForm({ amount: Math.abs(s), payer: s > 0 ? o : me.who, split: s > 0 ? me.who : o }) }, 'Régler'))),
   list.length ? costGroups(list, today(), days()[0]).map((g) => h('section', { class: 'cday-list' },
     h('h3', {}, h('span', {}, name(g.key)), g.list.length > 1 && g.sum > 0 && h('span', {}, chf(g.sum))),
-    h('ul', { class: 'rows costs' }, g.list.map((c) => h('li', {}, h('button', { class: 'row', onclick: () => costForm(c) }, catBadge(catOf(c)),
+    h('ul', { class: 'rows costs' }, g.list.map((c) => swipe(h('li', {}, h('button', { class: 'row', onclick: () => costForm(c) }, catBadge(catOf(c)),
       h('span', { class: 'txt' }, h('b', {}, isTransfer(c) ? 'Versement' : c.title), h('small', {}, [who(c), g.key.length !== 10 && `${c.day.slice(8)}.${c.day.slice(5, 7)}`, c.wait && 'à envoyer'].filter(Boolean).join(' · '))),
-      h('span', { class: 'money' }, h('b', {}, chf(c.chf)), c.currency !== 'CHF' && h('small', {}, money(c.amount, c.currency))))))))) : h('p', { class: 'empty' }, 'Aucune dépense.'));
+      h('span', { class: 'money' }, h('b', {}, chf(c.chf)), c.currency !== 'CHF' && h('small', {}, money(c.amount, c.currency))))), null, [{ icon: 'close', label: 'Supprimer', danger: true, run: () => confirm(`Supprimer « ${c.title} » ?`) && keep({ id: c.id, gone: true, day: c.day }) }]))))) : h('p', { class: 'empty' }, 'Aucune dépense.'));
 }
 
 // ---- accueil : ses voyages, et ceux que l'on partage avec lui
@@ -1437,11 +1595,11 @@ const faces = (x) => { const all = [...(x.owners || []), ...Object.keys(x.member
 function viewHome() {
   $('#days').hidden = true; $('#mapview').hidden = true; main.hidden = false; bar({ person: true });
   $('#hello').replaceChildren('Mes voyages');
-  document.documentElement.style.setProperty('--c', '#141414'); $('meta[name=theme-color]').content = '#141414';
+  document.documentElement.style.setProperty('--c', hue('ink')); $('meta[name=theme-color]').content = hue('ink');
   drawn = '';
   const list = me.trips || [], t = today(), when = (x) => (!x.stop || x.start > t ? 'À venir' : x.stop < t ? 'Passés' : 'En cours');
   const card = (x) => {
-    const b = h('span', { class: 'badge' }, icon(x.n ? 'train' : 'plan')); b.style.background = when(x) === 'En cours' ? '#C4231B' : when(x) === 'Passés' ? '#8A8A86' : '#0A5FCC';
+    const b = h('span', { class: 'badge' }, icon(x.n ? 'train' : 'plan')); b.style.background = when(x) === 'En cours' ? hue('red') : when(x) === 'Passés' ? hue('mute') : hue('blue');
     return h('li', {}, h('button', { class: 'row', onclick: () => openTrip(x.id) }, b, h('span', { class: 'txt' }, h('b', {}, tripName(x)), h('small', {}, [span_(x.start, x.stop), x.role !== 'edit' && `par ${x.by}`].filter(Boolean).join(' · ')), faces(x))),
       !me.guest && h('button', { class: 'dots', 'aria-label': `Gérer : ${tripName(x)}`, onclick: () => manage(x.id) }, icon('more')));
   };
@@ -1451,10 +1609,10 @@ function viewHome() {
       !list.length && h('p', { class: 'empty' }, 'Aucun voyage pour l’instant.'),
       me.guest ? h('button', { class: 'ask add', onclick: unlockForm }, icon('plus'), h('span', {}, 'Entrer mon code pour créer mes voyages'), icon('next')) : h('button', { class: 'ask add', onclick: () => newTrip() }, icon('plus'), h('span', {}, 'Nouveau voyage'))));
 }
-// Barre du haut : retour à gauche ; à droite, ajouter, calendrier, puis le reste.
-function bar({ add, cal, more, person }) {
-  $('#add').hidden = !add; $('#cal').hidden = !cal; $('#menu').hidden = !(more || person);
-  $('#menu').replaceChildren(icon(person ? 'person' : 'more')); $('#menu').setAttribute('aria-label', person ? 'Mon compte' : 'Plus');
+// Barre du haut : retour à gauche ; à droite, ajouter et calendrier. Ce qui concerne tout le voyage est dans Bilan.
+function bar({ add, cal, person }) {
+  $('#add').hidden = !add; $('#cal').hidden = !cal; $('#menu').hidden = !person;
+  $('#menu').replaceChildren(icon('person')); $('#menu').setAttribute('aria-label', 'Mon compte');
 }
 // ---- gérer un voyage : son nom, qui en est, et ce que chacun peut y faire
 const LEVELS = [['', 'Aucun accès'], ['read', 'Peut voir'], ['add', 'Peut ajouter']];
@@ -1480,6 +1638,16 @@ async function leaveTrip(id) {
   await (await caches.open(DATA)).delete(`/api/me${id === 'main' ? '' : `?t=${id}`}`);
   back(); tid = 'main'; store('tp-voyage', 'main'); home = true; await load();
 }
+const seenText = (t) => { if (!t) return 'Pas encore venu'; const d = Math.floor((Date.now() - t) / 864e5); return d < 1 ? 'Vu aujourd’hui' : d < 2 ? 'Vu hier' : `Vu il y a ${d} jours`; };
+// Ses propres appareils connectés.
+async function devicesSheet() {
+  const show = wait('Mes appareils');
+  try {
+    const list = await api('sessions', {}, 'main'), cut_ = async (path) => { try { await api(path, { method: 'DELETE' }, 'main'); devicesSheet(); } catch (e) { alert(e.message); } };
+    show(h('div', { class: 'menu' }, list.map((d) => h(d.here ? 'div' : 'button', { ...(d.here ? {} : { onclick: () => confirm(`Déconnecter « ${d.name || 'Appareil'} » ?`) && cut_(`sessions/${d.id}`) }) }, icon('phone'), h('span', {}, d.name || 'Appareil', h('small', { class: 'sub' }, d.here ? 'Cet appareil' : d.seen ? seenText(d.seen) : 'Connecté avant le suivi')), !d.here && h('small', {}, 'Déconnecter')))),
+      list.length > 1 && h('div', { class: 'acts' }, h('button', { class: 'line', onclick: () => confirm('Déconnecter tous les autres appareils ?') && cut_('sessions') }, 'Déconnecter les autres')));
+  } catch (e) { show(h('p', { class: 'said warn' }, e.message)); }
+}
 function newTrip(then, title = '') {
   sheet('Nouveau voyage', h('form', { onsubmit: async (e) => {
     e.preventDefault();
@@ -1494,12 +1662,16 @@ function unlockForm() {
   } }, h('label', { for: 'u1' }, 'Code reçu'), h('input', { id: 'u1', name: 'code', class: 'codein', autocapitalize: 'characters', autocomplete: 'one-time-code', autocorrect: 'off', spellcheck: 'false', maxlength: 40, required: true, placeholder: 'XXXX-XXXX-XXXX' }), h('button', { class: 'primary' }, 'Valider')));
 }
 // Ajoute un trajet au bon voyage : celui qui est ouvert, un autre, ou un nouveau.
-function addTo(item, title) {
+// « quiet » : on reste dans la liste, un message confirme.
+function addTo(item, title, quiet) {
   const mine = (me.trips || []).filter((x) => x.role !== 'read' && (!x.stop || x.stop >= today()));
   const put = async (id) => {
     const cur = id === tid ? me.trip : (await api('me', {}, id)).trip;
     await post('trip', { checklist: [], ...cur, items: [...(cur?.items || []), item] }, 'PUT', id);
-    back(); await openTrip(id); day = item.day; await load().catch(() => {}); render();
+    const seen = async () => { await openTrip(id); day = item.day; await load().catch(() => {}); render(); };
+    if (!quiet) { back(); return seen(); }
+    if (stack.length) back(); await load().catch(() => {}); if (!stack.length) render();
+    toast(`Ajouté au ${dayShort(item.day)}`, 'Voir', seen);
   };
   const run = (id) => put(id).catch((e) => alert(e.message));
   if (!mine.length) return newTrip(put, title);
@@ -1695,9 +1867,13 @@ async function loadAround() {
 }
 function nearbyView() {
   loadAround();
-  if (!around?.list?.length) return null;
-  const wait_ = (x) => Math.max(0, Math.round((new Date(x.at) - Date.now()) / MIN));
-  return h('section', { class: 'cday-list near' }, h('h3', {}, h('span', {}, 'Autour de toi')), h('ul', {}, around.list.map((g) => ({ ...g, times: g.times.filter((x) => new Date(x.at) > Date.now() - 30000) })).filter((g) => g.times.length).slice(0, 10).map((g) => h('li', {}, h('span', { class: 'chain' }, h('span', { class: g.mode }, modeIcon(g.mode), g.line.slice(0, 9))), h('span', { class: 'txt' }, h('b', {}, g.to), h('small', {}, [g.stop, g.track && `quai ${g.track.replace(/^Pos\. /, '')}`].filter(Boolean).join(' · '))), h('span', { class: 'mins' }, h('b', { class: g.times[0].off ? 'warn' : null }, g.times[0].off ? 'supprimé' : `${wait_(g.times[0])} min`), g.times[1] && h('small', {}, `puis ${wait_(g.times[1])}`))))));
+  return around?.list?.length ? h('section', { class: 'cday-list near' }, h('h3', {}, h('span', {}, 'Autour de toi')), nearList(around.list, 10)) : null;
+}
+// Prochains départs, tous transports : la même liste près de soi et dans une gare.
+function nearList(all, max = 24) {
+  const wait_ = (x) => Math.max(0, Math.round((new Date(x.at) - Date.now()) / MIN)), soon_ = (x) => (wait_(x) > 59 ? span(wait_(x) * MIN) : `${wait_(x)} min`);
+  const list = all.map((g) => ({ ...g, times: g.times.filter((x) => new Date(x.at) > Date.now() - 30000) })).filter((g) => g.times.length).slice(0, max);
+  return list.length ? h('ul', { class: 'nlist' }, list.map((g) => h('li', {}, h('span', { class: 'chain' }, h('span', { class: g.mode }, modeIcon(g.mode), (g.line || MODE[g.mode] || '').slice(0, 9))), h('span', { class: 'txt' }, h('b', {}, g.to), h('small', {}, [g.stop, g.track && `quai ${g.track.replace(/^Pos\. /, '')}`].filter(Boolean).join(' · '))), h('span', { class: 'mins' }, h('b', { class: g.times[0].off ? 'warn' : null }, g.times[0].off ? 'supprimé' : soon_(g.times[0])), g.times[1] && h('small', {}, `puis ${wait_(g.times[1]) > 59 ? soon_(g.times[1]) : wait_(g.times[1])}`))))) : h('p', { class: 'said' }, 'Aucun départ annoncé.');
 }
 
 // ---- billets
@@ -1812,29 +1988,6 @@ const mapPoints = () => {
   const first = legs[0]?.path[0], last = legs.at(-1)?.path.at(-1);
   return [...legs.flatMap((i) => i.path).filter((p) => p !== first && p !== last), ...Object.values(me.geo || {}).filter((g) => g.lat).map((g) => [g.lat, g.lon])];
 };
-// « ⋯ » : ce qui concerne ce voyage. Ce qui concerne la personne est à l'accueil.
-async function menu() {
-  if (home) return account();
-  const mapNote = h('small', {}, ''), trains = me.trip?.items.some((i) => i.type === 'train');
-  mapNote.textContent = (await carte.missing(mapPoints()).catch(() => 1)) ? 'Télécharger' : '✓';
-  const checks = (me.trip?.checklist || []).map((t, n) => {
-    const box = h('input', { type: 'checkbox', onchange: (e) => store(`tp-check-${me.who}-${n}`, e.target.checked ? '1' : '') });
-    box.checked = store(`tp-check-${me.who}-${n}`) === '1';
-    return h('label', { class: 'check' }, box, t);
-  });
-  sheet(tripName(me.trips?.find((x) => x.id === tid) || { id: tid }), h('div', { class: 'menu' },
-    !me.guest && act('person', me.viewer ? 'Personnes' : 'Nom, personnes et droits', { onclick: () => manage(tid) }),
-    trains && !me.viewer && act('pass', 'Jours du pass', { onclick: passSheet }),
-    trains && !me.viewer && act('money', 'Pass ou billets', { onclick: priceSheet }),
-    trains && act('leaf', 'CO₂ du voyage', { onclick: carbonSheet }),
-    checks.length > 0 && act('ok', 'À prendre', { onclick: () => sheet('À prendre', h('div', { class: 'menu' }, checks)) }),
-    h('button', { onclick: async (e) => {
-      const b = e.currentTarget; b.disabled = true;
-      try { await carte.download(mapPoints(), (n, all) => { mapNote.textContent = `${n}/${all}`; }); mapNote.textContent = '✓'; } catch (err) { mapNote.textContent = err.message; }
-      b.disabled = false;
-    } }, icon('map'), h('span', {}, 'Carte hors ligne'), mapNote),
-    me.guest && act('person', 'Mon compte', { onclick: account })));
-}
 function passSetting() {
   if (store('tp-pass') === 'raccourci') { store('tp-pass', 'store'); return account(); }
   const done = (v) => () => { store('tp-pass', v); back(); render(); };
@@ -1849,7 +2002,8 @@ async function account() {
     h('button', { onclick: () => { if (pushState() === 'on') register(true).catch((e) => alert(e.message)); else enablePush().then(() => { note.textContent = pushState() === 'on' ? 'Activées' : 'Activer'; }); } }, h('span', {}, 'Notifications'), note),
     h('button', { onclick: (e) => { store('tp-plans', apple() ? 'google' : 'apple'); e.currentTarget.querySelector('small').textContent = apple() ? 'Plans' : 'Google Maps'; } }, h('span', {}, 'Ouvrir les adresses avec'), h('small', {}, apple() ? 'Plans' : 'Google Maps')),
     /iPhone|iPad|Mac/.test(navigator.userAgent) && h('button', { onclick: passSetting }, h('span', {}, 'Ouvrir Interrail par'), h('small', {}, store('tp-pass') === 'raccourci' ? 'Raccourci' : 'App Store')),
-    h('button', { onclick: () => newLink(me.who) }, h('span', {}, 'Changer mon code'), icon('next'))),
+    act('phone', 'Mes appareils', { onclick: devicesSheet }),
+    act('key', 'Changer mon code', { onclick: () => newLink(me.who) })),
   boss && h('h3', { class: 'group' }, 'Administration'), boss && h('div', { class: 'menu' },
     act('person', 'Personnes et invitations', { onclick: people }),
     h('button', { onclick: () => keyForm('rtt') }, icon('key'), h('span', {}, 'Realtime Trains'), rtt),
@@ -1916,7 +2070,7 @@ async function wipe() {
   if (prompt('Billets, programme et dépenses seront effacés pour vous deux. Écris EFFACER pour confirmer.') !== 'EFFACER') return;
   try { await post('wipe', { confirm: 'EFFACER' }); await carte.forget(); back(); day = null; await load(); } catch (e) { alert(e.message); }
 }
-$('#menu').onclick = () => me && menu();
+$('#menu').onclick = () => me && account();
 $('#hello').onclick = () => me?.trip && (tab === 'day' || tab === 'map') && calendar();
 
 // ---- carte
@@ -1950,7 +2104,7 @@ $('#mapfit').onclick = () => carte.fit(mapData().focus);
 // ---- affichage
 let drawn = '', shown;
 function render() {
-  if (!me) return;
+  if (!me || swiping) return;
   // Sélecteur de date ouvert : on n'y touche pas, le dessin attend sa fermeture.
   if (tab === 'go' && document.activeElement?.id === 'when') { held = true; return; }
   held = false;
@@ -1958,17 +2112,17 @@ function render() {
   if (home) return viewHome();
   const list = days();
   if (!list.includes(day)) day = list.length ? current() : null;
-  const plain = /^(docs|go|costs)$/.test(tab);
+  const plain = /^(docs|go|costs|bilan)$/.test(tab);
   $('#days').hidden = !list.length || plain;
-  bar({ add: tab === 'day' ? !me.viewer || me.adds : /^(docs|costs)$/.test(tab) && !me.viewer, cal: list.length > 0 && !plain, more: !plain });
+  bar({ add: tab === 'day' ? !me.viewer || me.adds : /^(docs|costs)$/.test(tab) && !me.viewer, cal: list.length > 0 && !plain });
   $('#home').replaceChildren(icon('prev')); $('#home').setAttribute('aria-label', tab === 'go' ? 'Retour' : 'Mes voyages');
   const t0 = today(), long = (d) => new Intl.DateTimeFormat('fr-CH', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${d}T12:00Z`));
-  $('#hello').replaceChildren(plain ? (tab === 'go' ? 'Trajets' : 'Portefeuille') : day ? (day === t0 ? 'Aujourd’hui' : new Intl.DateTimeFormat('fr-CH', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${day}T12:00Z`))) : me.title || 'Voyage');
+  $('#hello').replaceChildren(plain ? ({ go: 'Trajets', bilan: 'Bilan' }[tab] || 'Portefeuille') : day ? (day === t0 ? 'Aujourd’hui' : new Intl.DateTimeFormat('fr-CH', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${day}T12:00Z`))) : me.title || 'Voyage');
   const next = nextItem(), today_ = day ? onDay(day) : [];
   // L'étape du moment : la prochaine si elle est pour aujourd'hui ou dans moins de 8 h, sinon l'hôtel de ce soir.
   const t_ = today(), bed = onDay(t_).find((i) => i.type === 'hotel');
   top = next && (next.day === t_ || startOf(next) - Date.now() < 8 * 3600e3 || !bed) ? next : bed || null;
-  const color = tab === 'costs' ? '#1E5B45' : tab === 'go' ? '#0A5FCC' : tone(tab === 'docs' ? next : day === t_ && top ? top : today_.includes(top) ? top : today_.find((i) => i.type === 'train') || today_[0]);
+  const color = tab === 'costs' || tab === 'bilan' ? hue('green') : tab === 'go' ? hue('blue') : tone(tab === 'docs' ? next : day === t_ && top ? top : today_.includes(top) ? top : today_.find((i) => i.type === 'train') || today_[0]);
   document.documentElement.style.setProperty('--c', color);
   $('meta[name=theme-color]').content = color;
   $('#days').replaceChildren(...list.map((d) => h('button', { class: [d === day && 'on', d === today() && 'today', d < today() && 'past'].filter(Boolean).join(' '), 'aria-pressed': String(d === day), 'aria-label': long(d), onclick: () => { day = d; render(); } },
@@ -1978,7 +2132,7 @@ function render() {
   drawn = where;
   $('#mapview').hidden = !onMap; main.hidden = onMap;
   if (onMap) return viewMap(moved || !!focus);
-  main.replaceChildren(...[{ docs: viewDocs, go: viewGo, costs: viewCosts, day: viewDay }[tab]()].flat(3).filter(Boolean));
+  main.replaceChildren(...[{ docs: viewDocs, go: viewGo, costs: viewCosts, bilan: viewBilan, day: viewDay }[tab]()].flat(3).filter(Boolean));
   // Nouvelle étape en cours : retour en haut.
   const key = top?.id;
   if (moved || (tab === 'day' && day === t_ && key !== shown)) scrollTo(0, 0);
@@ -2008,7 +2162,7 @@ main.addEventListener('touchend', (e) => {
   if (to) { day = to; render(); }
 }, { passive: true });
 setInterval(() => { const el = $('#tick'); if (!el || !top || document.hidden) return; const t = (gateView(top)?.count || countdown(top))[0]; if (el.dataset.flap) setFlap(el, t); else el.textContent = t; }, 5000);
-for (const b of document.querySelectorAll('nav button')) b.prepend(icon({ day: 'today', map: 'map', docs: 'wallet' }[b.dataset.tab]));
+for (const b of document.querySelectorAll('nav button')) b.prepend(icon({ day: 'today', map: 'map', docs: 'wallet', bilan: 'leaf' }[b.dataset.tab]));
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => { if (b.dataset.tab === 'day' && tab === 'day') day = current(); go(b.dataset.tab === 'docs' && shared() ? pocket : b.dataset.tab); };
 
 // ---- données
@@ -2084,7 +2238,7 @@ function quotaBar() {
 }
 async function quotaSheet() {
   quotaAt = 0; await loadQuota();
-  sheet('Limites', h('ul', { class: 'legs-eco' }, quota.map((q) => { const n = q.until > Date.now() ? Math.min(100, Math.round((100 * q.used) / q.max)) : 0, bar = h('i', {}); bar.style.width = `${Math.max(1, n)}%`; bar.style.background = n >= 70 ? '#C4231B' : '#1E5B45'; return h('li', {}, h('span', {}, q.name), h('b', {}, `${n} %`), bar); })), h('p', { class: 'note' }, `Par heure, et par jour pour le serveur. ${NAMES.owner} est prioritaire.`));
+  sheet('Limites', h('ul', { class: 'legs-eco' }, quota.map((q) => { const n = q.until > Date.now() ? Math.min(100, Math.round((100 * q.used) / q.max)) : 0, bar = h('i', {}); bar.style.width = `${Math.max(1, n)}%`; bar.style.background = n >= 70 ? hue('red') : hue('green'); return h('li', {}, h('span', {}, q.name), h('b', {}, `${n} %`), bar); })), h('p', { class: 'note' }, `Par heure, et par jour pour le serveur. ${NAMES.owner} est prioritaire.`));
 }
 let slowAt = 0;
 async function refreshLive() {

@@ -5,7 +5,8 @@ import { liveFor, formations, british, britishLeg } from './live.js';
 import { places, sameTrain, legsLive, trackOf, transfer, leaveBy } from './routes.js';
 import { weather, skyAt } from './weather.js';
 import { fastOf, eurostar } from './highspeed.js';
-import { spot, passPlan, resState, legLate, gates, hm, rideText, city, zoneGap, carbon, chf, spotsAlong } from '../public/calc.js';
+import { spot, passPlan, resState, legLate, gates, hm, rideText, city, zoneGap, chf, spotsAlong } from '../public/calc.js';
+import { carbon } from '../public/carbone.js';
 import { send } from './push.js';
 import { spend } from './budget.js';
 import { agent, setSite } from './config.js';
@@ -205,7 +206,7 @@ export function legsToTrace(trip, geo) {
   let here = null; // dernier endroit connu : gare d'arrivée ou hôtel
   for (const i of list) {
     const g = geo?.[i.id];
-    if (i.type === 'train' && i.path && i.stop) { out.push({ id: i.id, k: i.start, item: i }); here = i.path.at(-1); }
+    if (i.type === 'train' && i.path && i.stop) { out.push({ id: i.id, k: i.start + (i.legs?.filter((l) => l.mode !== 'walk').length > 1 ? ':2' : ''), item: i }); here = i.path.at(-1); }
     else if (i.type === 'hotel' && g?.lat) here = [g.lat, g.lon];
     else if (i.type === 'walk') {
       const next = list.find((x) => x.type === 'train' && x.path && new Date(x.start) > new Date(i.start));

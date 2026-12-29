@@ -1,5 +1,18 @@
-/* v5.3 */
+/* v5.5 */
 // Calculs du carnet, sans page ni réseau : les mêmes fonctions sont vérifiées par tools/tests-voyage.
+// ================= RÉGLAGES de comportement. Une valeur change ici, tout le carnet et le serveur suivent.
+export const SET = {
+  go: 84, // glisser à droite de plus de … pixels déclenche l'action
+  tab: 84, // largeur d'un bouton découvert en glissant à gauche
+  toast: 7000, // durée d'un message, ms
+  here: 0.15, // à moins de … km, on est arrivé
+  walkMax: 2.5, // au-delà de … km, plus de temps à pied affiché
+  pace: 78, // marche, mètres par minute
+  detour: 1.3, // chemin réel par rapport au vol d'oiseau
+  gareZoom: 0.22, // demi-largeur montrée autour d'une gare, km
+};
+// Minutes à pied pour une distance à vol d'oiseau.
+export const onFoot = (km) => Math.max(1, Math.round((km * 1000 * SET.detour) / SET.pace));
 export const MIN = 60000;
 export const hm = (s) => s?.slice(11, 16);
 export const plus = (d, n) => new Date(Date.parse(`${d}T12:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -210,16 +223,6 @@ export function resState(item, r, live, now) {
   return { limit, dep, late: me?.dep ?? null, sure: me?.dep != null, off, missed, gone: now >= dep + 2 * MIN, open: now < limit && !r.off, train: legs[n].line || item.title };
 }
 
-// ---- CO2, en kg par personne. Facteurs en g/km, fabrication ou amont compris quand il est publié :
-// TGV 3,1 (SNCF Voyageurs 2026) ; Eurostar 11,35 et rail britannique 39,9 (gouvernement britannique 2026) ; autre train 27,7 (TER, ADEME).
-// Avion 125,8 (court-courrier économique, gouvernement britannique 2026, traînées comprises) : le plus prudent des chiffres publiés.
-const PLANE = 125.76;
-const railFactor = (i) => (/lyria|tgv|ouigo/i.test(i.title) ? 3.1 : /eurostar/i.test(i.title) ? 11.35 : i.path?.[0]?.[0] > 49.9 && i.path[0][1] < 1.45 ? 39.89 : 27.7);
-export function carbon(i, track) {
-  if (i.type !== 'train' || !(track?.line || i.path)) return null;
-  const line = track?.line || i.path, km = kms(line).at(-1) * (track?.line ? 1 : 1.2), straight = vector(line[0], line.at(-1)).km;
-  return { km, train: (km * railFactor(i)) / 1000, plane: straight >= 300 ? (straight * PLANE) / 1000 : null };
-}
 // Tracé encodé (format « polyline ») vers une liste de [latitude, longitude].
 export function decode(points, precision = 6) {
   const out = [], k = 10 ** precision;

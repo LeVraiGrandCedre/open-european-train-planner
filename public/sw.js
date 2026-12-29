@@ -1,13 +1,13 @@
 // Hors ligne d'abord. On ne garde que les réponses signées par notre serveur (en-tête X-App),
 // pour qu'un portail Wi-Fi de gare ou d'hôtel ne puisse pas remplacer le carnet.
 // Tout changement de l'interface demande de changer VERSION : les téléphones se mettent alors à jour d'un bloc.
-const VERSION = '5.3';
+const VERSION = '5.5';
 const SHELL = 'tp-shell-v1', DATA = 'tp-data-v1';
-const STATIC = ['app.js', 'map.js', 'calc.js', 'gare.js', 'zip.js', 'app.css', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/maplibre.js', 'vendor/maplibre-worker.js', 'vendor/maplibre.css']
+const STATIC = ['app.js', 'map.js', 'calc.js', 'gare.js', 'carbone.js', 'zip.js', 'app.css', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/maplibre.js', 'vendor/maplibre-worker.js', 'vendor/maplibre.css']
   .map((f) => `/${f}`)
   .concat('/vendor/archivo-latin-wght-normal.woff2');
 
-const OURS = ['app.js', 'map.js', 'calc.js', 'gare.js', 'zip.js', 'app.css'].map((f) => `/${f}`);
+const OURS = ['app.js', 'map.js', 'calc.js', 'gare.js', 'carbone.js', 'zip.js', 'app.css'].map((f) => `/${f}`);
 // A deployment takes a minute to reach every server: a phone refuses a mix of two versions and tries again later.
 const same = async (res) => { if (!(await res.clone().text()).includes(`v${VERSION} */`)) throw new Error('version'); };
 
@@ -19,7 +19,7 @@ self.addEventListener('install', (e) => e.waitUntil((async () => {
     return [p, res];
   }));
   const page = await fetch('/', { cache: 'no-store' });
-  if (page.ok && page.headers.get('X-Voyage-App')) await same(page);
+  if (page.ok && page.headers.get('X-App-App')) await same(page);
   const c = await caches.open(SHELL);
   await Promise.all(all.map(([p, res]) => c.put(p, res)));
   if (page.ok && page.headers.get('X-App-App')) await c.put('/', page);
