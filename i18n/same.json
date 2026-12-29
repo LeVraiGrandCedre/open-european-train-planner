@@ -149,5 +149,6 @@
  "origine_uic8=\"{0}\" and destination_uic8=\"{1}\"",
  "gare_origine_code_uic=\"{0}\" and gare_destination_code_uic=\"{1}\"",
  "wiki {0}",
- "{0}, CC BY-SA"
+ "{0}, CC BY-SA",
+ "when set"
 ]

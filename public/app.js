@@ -1,4 +1,4 @@
-/* v4.0 */
+/* v4.1 */
 import { unzip } from '/zip.js';
 import * as carte from '/map.js';
 import { plan, gareOf } from '/gare.js';
@@ -175,6 +175,7 @@ function resumePosition() {
 
 // ---- feuilles et visionneuse (le geste retour ferme la dernière ouverte)
 const stack = [];
+let held = false;
 // Une seule fenêtre visible à la fois : celle du dessous s'efface, puis revient où elle en était.
 let closing = 0;
 const raise = (dlg, again) => { dlg.classList.toggle('again', !!again); if (!dlg.open) dlg.showModal(); dlg.focus({ preventScroll: true }); };
@@ -1142,14 +1143,29 @@ function openRoute(r) {
   } }, icon('plus'), 'Ajouter au voyage')));
 }
 // ---- vélo : les horaires publics disent mal qui l'accepte, alors on applique les règles des compagnies.
-const BIKE = { up: 'Monté', bag: 'En housse' }, bike = () => store('tp-velo') || '';
+const bike = () => store('tp-velo') || '';
 const bikeWord = { no: 'refusé', book: 'à réserver', ok: 'accepté', ask: 'à vérifier' };
+const bikeLegs = (legs) => legs.filter((l) => /train|coach/.test(l.mode));
+// Un trajet vaut son maillon le plus strict.
+const strictest = (legs, how) => { const all = legs.map((l) => bikeRule(l, how).s); return ['no', 'ask', 'book', 'ok'].find((k) => all.includes(k)); };
 function bikeNote(r) {
-  if (!bike()) return null;
-  const all = r.legs.filter((l) => /train|coach/.test(l.mode)).map((l) => [l, bikeRule(l, bike())]), x = ['no', 'book', 'ask', 'ok'].map((k) => all.find(([, b]) => b.s === k)).find(Boolean);
-  return x && h('small', { class: x[1].s === 'no' ? 'warn' : null }, `Vélo ${bikeWord[x[1].s]}${all.length > 1 && x[1].s !== 'ok' ? ` : ${(x[0].line || x[0].operator).slice(0, 20)}` : ''}`);
+  const legs = bike() ? bikeLegs(r.legs) : []; if (!legs.length) return null;
+  const up = strictest(legs, 'up'), bag = strictest(legs, 'bag');
+  return h('small', {}, up === bag ? `Vélo ${bikeWord[up]}` : `Vélo monté ${bikeWord[up]}, en housse ${bikeWord[bag]}`);
 }
-const bikeRows = (legs) => { const all = bike() ? legs.filter((l) => /train|coach/.test(l.mode)) : []; return all.length > 0 && [h('h3', { class: 'buyh' }, `Vélo ${bike() === 'up' ? 'monté' : 'en housse'}`), h('ul', { class: 'bikes' }, all.map((l) => { const b = bikeRule(l, bike()); return h('li', {}, h('span', {}, h('b', {}, l.line || l.operator), h('small', {}, b.t)), h('strong', { class: b.s }, bikeWord[b.s])); }))]; };
+const bikeRows = (legs) => { const all = bike() ? bikeLegs(legs) : []; return all.length > 0 && [h('h3', { class: 'buyh' }, 'Vélo'), h('ul', { class: 'bikes' }, all.map((l) => h('li', {}, h('b', {}, l.line || l.operator), [['up', 'Monté'], ['bag', 'En housse']].map(([how, label]) => { const b = bikeRule(l, how); return h('p', {}, h('span', {}, label), h('strong', { class: `v-${b.s}` }, bikeWord[b.s]), h('small', {}, b.t)); }))))]; };
+// Date et heure : iOS n'affiche rien dans un champ vide et le fait déborder. Le texte est donc à nous, le champ est posé dessus, invisible.
+// On cherche à la fermeture du sélecteur : relancer à chaque cran de la roulette le refermait.
+const dayName = (d) => (d === today() ? 'Aujourd’hui' : d === plus(today(), 1) ? 'Demain' : new Intl.DateTimeFormat(document.documentElement.lang === 'en' ? 'en-GB' : 'fr-CH', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${d}T12:00Z`)));
+const whenText = () => (search.when ? `${dayName(search.when.slice(0, 10))}, ${search.when.slice(11, 16)}` : 'Partir maintenant');
+function whenField() {
+  const text = h('span', {}, whenText()), was = search.when;
+  const input = h('input', { type: 'datetime-local', id: 'when', 'aria-label': 'Date et heure de départ', value: search.when, oninput: (e) => { search.when = e.target.value; text.textContent = whenText(); }, onclick: (e) => { try { if (matchMedia('(pointer: fine)').matches) e.target.showPicker(); } catch {} }, onblur: () => { if (search.when === was) return held && render(); if (search.to) find(); else render(); } });
+  return h('label', { class: search.when ? 'when set' : 'when' }, icon('day'), text, input);
+}
+
+// Séparation par jour, dès qu'un départ change de date.
+const byDay = (list, row) => { let last = null; return list.flatMap((r) => { const d = timesOf(r).start.slice(0, 10), head = d !== last && h('li', { class: 'dayhead' }, h('h3', {}, dayName(d))); last = d; return head ? [head, row(r)] : [row(r)]; }); };
 function viewGo() {
   const list = search.list;
   const field = (which, label, value) => h('button', { class: 'field', onclick: () => pick(which) }, h('small', {}, label), h('span', {}, value));
@@ -1157,14 +1173,14 @@ function viewGo() {
     h('div', { class: 'fields' }, field('from', 'De', search.from?.name || 'Ma position'), field('to', 'À', search.to?.name || 'Où vas-tu ?'),
       h('button', { class: 'swap', 'aria-label': 'Inverser', onclick: () => { if (!search.to) return; const a = search.from || (pos && { name: 'Ma position', lat: pos[0], lon: pos[1] }); search.from = search.to; search.to = a; if (a) find(); else render(); } }, icon('swap'))),
     h('div', { class: 'opts' },
-      h('label', {}, h('span', { class: 'off' }, 'Départ'), h('input', { type: 'datetime-local', value: search.when, onchange: (e) => { search.when = e.target.value; find(); } })),
-      h('button', { class: search.when ? '' : 'on', onclick: () => { search.when = ''; find(); render(); } }, 'Maintenant'),
-      h('button', { class: bike() ? 'on' : '', 'aria-label': `Vélo : ${BIKE[bike()] || 'sans'}`, onclick: () => { store('tp-velo', { '': 'up', up: 'bag', bag: '' }[bike()]); render(); } }, icon('bike'), BIKE[bike()] || 'Vélo'),
+      whenField(),
+      search.when && h('button', { onclick: () => { search.when = ''; if (search.to) find(); else render(); } }, 'Maintenant'),
+      h('button', { class: bike() ? 'on' : '', 'aria-pressed': String(!!bike()), onclick: () => { store('tp-velo', bike() ? '' : '1'); render(); } }, icon('bike'), 'Vélo'),
       h('button', { class: search.coach ? 'on' : '', 'aria-pressed': String(search.coach), onclick: () => { search.coach = !search.coach; if (search.to) find(); else render(); } }, '+ Autocars'))),
   h('section', { class: 'panel' },
     search.error && h('p', { class: 'warn' }, search.error, search.saved && ` Résultat de ${new Date(search.saved).toTimeString().slice(0, 5)} :`),
     list === 'wait' ? h('p', { class: 'empty', role: 'status' }, 'Recherche…')
-      : list ? list.length ? [!search.saved && h('button', { class: 'line more', disabled: !!search.more, onclick: () => more(false) }, search.more === 'before' ? 'Recherche…' : 'Plus tôt'), h('ul', { class: 'routes' }, list.map((r) => {
+      : list ? list.length ? [!search.saved && h('button', { class: 'line more', disabled: !!search.more, onclick: () => more(false) }, search.more === 'before' ? 'Recherche…' : 'Plus tôt'), h('ul', { class: 'routes' }, byDay(list, (r) => {
         const s = timesOf(r), ride = r.legs.filter((l) => l.mode !== 'walk'), first = ride[0], off = r.legs.some((l) => l.cancelled);
         return h('li', { class: off ? 'done' : null }, h('button', { onclick: () => openRoute(r) },
           h('span', { class: 'rt' }, h('b', {}, `${hm(s.start)} → ${hm(s.stop)}`), h('span', {}, span(new Date(s.stop) - new Date(s.start)))),
@@ -1781,6 +1797,9 @@ $('#mapfit').onclick = () => carte.fit(mapData().focus);
 let drawn = '', shown;
 function render() {
   if (!me) return;
+  // Sélecteur de date ouvert : on n'y touche pas, le dessin attend sa fermeture.
+  if (tab === 'go' && document.activeElement?.id === 'when') { held = true; return; }
+  held = false;
   $('#home').hidden = home; $('nav').hidden = home; document.body.classList.toggle('athome', home);
   if (home) return viewHome();
   const list = days();
@@ -1812,7 +1831,7 @@ function render() {
 }
 // « came » : l'écran d'où l'on a ouvert la recherche, pour y revenir.
 let came = 'map', pocket = 'docs';
-const go = (t) => { if (t === 'go' && tab !== 'go') came = home ? 'day' : tab; if (/^(docs|costs)$/.test(t)) pocket = t; tab = t; home = false; render(); };
+const go = (t) => { if (document.activeElement?.id === 'when') document.activeElement.blur(); if (t === 'go' && tab !== 'go') came = home ? 'day' : tab; if (/^(docs|costs)$/.test(t)) pocket = t; tab = t; home = false; render(); };
 $('#mapfind').prepend(icon('find')); $('#mapfind').onclick = () => go('go');
 const riding = () => items().find((i) => aboardOf(i) && rideOf(i));
 $('#maptrains').prepend(icon('train')); $('#maptrains').onclick = () => { const i = riding(); if (i) cockpit(i, 'trains'); };

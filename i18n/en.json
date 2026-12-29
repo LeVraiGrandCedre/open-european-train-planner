@@ -752,5 +752,8 @@
  "Gratuit jusqu’à 85 cm. Au-delà, à réserver, 120 × 90 cm au plus": "Free up to 85 cm. Beyond that, book ahead, 120 × 90 cm at most",
  "Certains trains, 45 à 60 £": "Some trains, £45 to £60",
  "Jamais monté sur ce trajet": "Never assembled on this route",
- "À vérifier{0}": "To check{0}"
+ "À vérifier{0}": "To check{0}",
+ "Vélo monté {0}, en housse {1}": "Bike assembled {0}, in a bag {1}",
+ "Partir maintenant": "Leave now",
+ "Date et heure de départ": "Departure date and time"
 }

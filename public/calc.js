@@ -1,4 +1,4 @@
-/* v4.0 */
+/* v4.1 */
 // Calculs du carnet, sans page ni réseau : les mêmes fonctions sont vérifiées par tools/tests-voyage.
 export const MIN = 60000;
 export const hm = (s) => s?.slice(11, 16);
