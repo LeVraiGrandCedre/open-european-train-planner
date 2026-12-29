@@ -29,6 +29,7 @@ export async function removeMember(env, id) {
   if (docs.length) await env.MEDIA.delete(docs.flatMap((d) => JSON.parse(d.files).map((f) => f.key)));
   const run = (q) => env.DB.prepare(q).bind(id);
   await env.DB.batch([run('DELETE FROM tp_docs WHERE owner = ?'), run('DELETE FROM tp_people WHERE id = ?'), run('DELETE FROM tp_mails WHERE who = ?'), run('DELETE FROM tp_push WHERE who = ?'), run('DELETE FROM tp_members WHERE id = ?'), env.DB.prepare('DELETE FROM tp_sessions WHERE ref LIKE ?').bind(`${id}:%`)]);
+  for (const { id: x } of [{ id: 'main' }, ...(await env.DB.prepare('SELECT id FROM tp_trips').all()).results]) { const list = await membersOf(env, x); if (Object.hasOwn(list, id)) { delete list[id]; await saveMembers(env, x, { list }); } }
   await loadPeople(env);
 }
 
@@ -67,21 +68,46 @@ export async function getTrip(env, t) {
   if (trip && t !== 'main') for (const i of trip.items) i.key = `${t}.${i.id}`;
   return trip;
 }
-// 'edit', 'read' ou null. full : la personne est entrée avec son code, pas seulement son adresse.
+// ---- droits. 'edit' : organise. 'add' : lit, et ajoute ses propres étapes. 'read' : lit. null : ne sait même pas que le voyage existe.
+// Les anciens partages étaient une simple liste de lecteurs.
+export const LEVELS = ['read', 'add'];
+export const members = (x) => {
+  const v = typeof x === 'string' ? JSON.parse(x || '[]') : x || {};
+  return Object.fromEntries((Array.isArray(v) ? v.map((w) => [w, 'read']) : Object.entries(v)).filter(([w, l]) => known(w) && LEVELS.includes(l)));
+};
+export async function mainInfo(env) {
+  const x = await getJson(env, 'main:info');
+  return { title: x?.title || '', members: members(x ? x.members : Object.keys(VIEWERS)) };
+}
+const level = (list, who) => (Object.hasOwn(list, who) ? list[who] : null);
+export async function ownerOf(env, t, who) {
+  if (t === 'main') return Object.hasOwn(PEOPLE, who);
+  return (await env.DB.prepare('SELECT owner FROM tp_trips WHERE id = ?').bind(t).first())?.owner === who;
+}
+// full : la personne est entrée avec son code, pas seulement son adresse. Sans code, on ne fait que lire.
 export async function roleOf(env, t, who, full) {
-  if (t === 'main') return Object.hasOwn(PEOPLE, who) ? 'edit' : 'read';
+  if (t === 'main') { if (Object.hasOwn(PEOPLE, who)) return 'edit'; const l = level((await mainInfo(env)).members, who); return l && !full ? 'read' : l; }
   if (!full) return null;
   const row = await env.DB.prepare('SELECT owner, readers FROM tp_trips WHERE id = ?').bind(t).first();
-  return !row ? null : row.owner === who ? 'edit' : JSON.parse(row.readers).includes(who) ? 'read' : null;
+  return !row ? null : row.owner === who ? 'edit' : level(members(row.readers), who);
+}
+export async function saveMembers(env, t, { title, list }) {
+  if (t === 'main') { const old = await mainInfo(env); return setKv(env, 'main:info', JSON.stringify({ title: title ?? old.title, members: list ?? old.members })); }
+  if (title) await env.DB.prepare('UPDATE tp_trips SET title = ? WHERE id = ?').bind(title, t).run();
+  if (list) await env.DB.prepare('UPDATE tp_trips SET readers = ? WHERE id = ?').bind(JSON.stringify(list), t).run();
+}
+export async function membersOf(env, t) {
+  if (t === 'main') return (await mainInfo(env)).members;
+  return members((await env.DB.prepare('SELECT readers FROM tp_trips WHERE id = ?').bind(t).first())?.readers);
 }
 export async function listTrips(env, who, full) {
-  const { results } = full ? await env.DB.prepare('SELECT id, owner, title, readers FROM tp_trips ORDER BY created_at').all() : { results: [] };
-  const rows = [{ id: 'main', owner: null, title: '', readers: '[]' }, ...results.filter((r) => r.owner === who || JSON.parse(r.readers).includes(who))], out = [];
+  const { results } = full ? await env.DB.prepare('SELECT id, owner, title, readers FROM tp_trips ORDER BY created_at').all() : { results: [] }, main = await mainInfo(env), pair = Object.hasOwn(PEOPLE, who);
+  const rows = [{ id: 'main', title: main.title, list: main.members }, ...results.map((r) => ({ ...r, list: members(r.readers) }))].filter((r) => (r.id === 'main' ? pair : r.owner === who) || level(r.list, who)), out = [];
   for (const r of rows) {
     const trip = await getJson(env, kk(r.id, 'trip')), items = (trip?.items || []).filter((i) => i.day), days = items.flatMap((i) => [i.day, i.stop?.slice(0, 10) || i.day]).sort();
-    if (r.id === 'main' && !items.length && !Object.hasOwn(PEOPLE, who)) continue;
-    const mine = r.id === 'main' ? Object.hasOwn(PEOPLE, who) : r.owner === who;
-    out.push({ id: r.id, title: r.id === 'main' ? trip?.title || '' : r.title, role: mine ? 'edit' : 'read', by: r.id === 'main' ? Object.values(PEOPLE).join(' & ') : nameOf(r.owner), readers: mine && r.id !== 'main' ? JSON.parse(r.readers) : undefined, start: days[0] || null, stop: days.at(-1) || null, n: items.length });
+    if (r.id === 'main' && !items.length && !pair) continue;
+    const mine = r.id === 'main' ? pair : r.owner === who;
+    out.push({ id: r.id, title: r.title || (r.id === 'main' ? trip?.title || '' : ''), role: mine ? 'edit' : full ? r.list[who] : 'read', by: r.id === 'main' ? Object.values(PEOPLE).join(' & ') : nameOf(r.owner), owners: r.id === 'main' ? Object.keys(PEOPLE) : [r.owner], members: mine ? r.list : undefined, start: days[0] || null, stop: days.at(-1) || null, n: items.length });
   }
   return out;
 }

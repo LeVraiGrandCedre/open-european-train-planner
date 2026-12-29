@@ -5,7 +5,7 @@
 
 import { cookie, setCookie, ipKey, hit, sha256, safeEqual } from './auth.js';
 import { baseHeaders, page, esc } from './pages.js';
-import { PEOPLE, VIEWERS, schema, loadPeople, addMember, removeMember, mailTaken, getKv, setKv, getJson, hashCode, findPerson, newAccess, openSession, readWho, closeSession, putFile, getFile, wipe, TRIP, kk, known, nameOf, getTrip, roleOf, listTrips } from './store.js';
+import { PEOPLE, VIEWERS, schema, loadPeople, addMember, removeMember, mailTaken, getKv, setKv, getJson, hashCode, findPerson, newAccess, openSession, readWho, closeSession, putFile, getFile, wipe, TRIP, kk, known, nameOf, getTrip, roleOf, listTrips, ownerOf, membersOf, saveMembers, LEVELS } from './store.js';
 import { rttOk, boardFor, stopsFor, officialAt } from './live.js';
 import { getLive, rameOf } from './notify.js';
 import { wind, around } from './clock.js';
@@ -62,6 +62,7 @@ async function publicFile(env, request) {
 }
 
 const FULL = 'Limite d’utilisation atteinte pour cette heure.';
+const open_ = ({ id, day, type, title, from, to, start, stop, path, legs, live, plan, links, by }) => ({ id, day, type, title, from, to, start, stop, path, legs, live, plan, by, links: (links || []).filter(([, u]) => !/^tel:/.test(u)) });
 export async function handle(request, env, ctx) {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -130,13 +131,16 @@ export async function handle(request, env, ctx) {
   }
 
   // ---- droits. Outils : toute personne connectée. Lecture : rôle sur ce voyage. Le reste : propriétaire.
-  const TOOLS = /^(places|routes|way|shape|near|metro|trains|train|sky|quota|fare)$/, READ = /^(me|(live|board|stops|rame)\/[\w-]{1,60})$/, SELF = /^(push|trips|trips\/[a-z0-9]+|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|wipe)$/;
+  const TOOLS = /^(places|routes|way|shape|near|metro|trains|train|sky|quota|fare)$/, READ = /^(me|(live|board|stops|rame)\/[\w-]{1,60})$/, SELF = /^(push|trips|trips\/[a-z0-9]+(\/leave)?|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|wipe)$/;
   const t = url.searchParams.get('t') || 'main';
   if (!TRIP.test(t)) return fail('Introuvable', 404);
   const role = await roleOf(env, t, who, full);
-  if (!role && !TOOLS.test(api) && !SELF.test(api)) return fail('Introuvable', 404);
+  // Quelqu'un qu'on a retiré du voyage commun garde son accueil : « me » lui répond, sans rien de ce voyage.
+  const lost = !role && t === 'main' && api === 'me';
+  if (!role && !lost && !TOOLS.test(api) && !SELF.test(api)) return fail('Introuvable', 404);
   if (!full && !(method === 'GET' && (TOOLS.test(api) || READ.test(api)))) return fail('Tu es en visite', 403);
-  if (role !== 'edit' && !TOOLS.test(api) && !SELF.test(api) && !(method === 'GET' && READ.test(api))) return fail('Tu es en visite', 403);
+  const adding = role === 'add' && api === 'trip' && method === 'PUT';
+  if (role !== 'edit' && !adding && !TOOLS.test(api) && !SELF.test(api) && !(method === 'GET' && READ.test(api))) return fail('Tu es en visite', 403);
   if (MAIN.test(api) && (t !== 'main' || viewer)) return fail('Non autorisé', 403);
   // Billet visible : communs ou à soi dans « main », à soi seul ailleurs.
   const visible = (d) => (d.trip === 'main' ? !viewer && (d.owner === 'both' || d.owner === who) : d.owner === who);
@@ -144,14 +148,16 @@ export async function handle(request, env, ctx) {
 
   if (path === '/api/me' && method === 'GET') {
     ctx.waitUntil(Promise.resolve(wind(env)).catch((e) => console.error('horloge', e.message)));
-    const trips = await listTrips(env, who, full), common = { who, name: nameOf(who), names: { ...PEOPLE, ...(viewer ? { [who]: VIEWERS[who] } : VIEWERS) }, pair: Object.keys(PEOPLE), guest: !full, trips, t, title: trips.find((x) => x.id === t)?.title || '', geo: await getJson(env, kk(t, 'geo')), tracks: await getJson(env, kk(t, 'tracks')), meteo: await getJson(env, kk(t, 'meteo')) };
+    const trips = await listTrips(env, who, full), common = { who, name: nameOf(who), names: { ...PEOPLE, ...(viewer ? { [who]: VIEWERS[who] } : VIEWERS) }, pair: Object.keys(PEOPLE), guest: !full, trips, t, title: trips.find((x) => x.id === t)?.title || '', ...(lost ? {} : { geo: await getJson(env, kk(t, 'geo')), tracks: await getJson(env, kk(t, 'tracks')), meteo: await getJson(env, kk(t, 'meteo')) }) };
     // Tous ses billets, tous voyages confondus : le téléphone les garde hors ligne.
     const { results } = full ? await env.DB.prepare('SELECT * FROM tp_docs ORDER BY created_at').all() : { results: [] }, own = results.filter(visible);
     const files = own.flatMap((d) => JSON.parse(d.files).map((f, n) => docUrl(d, f, n)));
+    if (lost) return json({ ...common, viewer: true, trip: null, docs: [], files, costs: [], fx: {} });
     const trip = await getJson(env, kk(t, 'trip'));
-    if (role === 'read') {
-      const items = (trip?.items || []).map(({ id, day, type, title, from, to, start, stop, path, legs, live, plan, links }) => ({ id, day, type, title, from, to, start, stop, path, legs, live, plan, links: (links || []).filter(([, u]) => !/^tel:/.test(u)) }));
-      return json({ ...common, viewer: true, trip: trip && { items }, docs: [], files, costs: [], fx: {} });
+    if (role !== 'edit') {
+      // Ses propres étapes en entier ; des autres, ce qui se partage : ni codes, ni places, ni notes.
+      const items = (trip?.items || []).map((i) => (role === 'add' && i.by === who ? i : open_(i)));
+      return json({ ...common, viewer: true, adds: role === 'add', trip: trip && { items }, docs: [], files, costs: [], fx: {} });
     }
     // Départs conseillés pour l'Eurostar : les miens, sinon ceux du programme.
     const leave = {};
@@ -401,13 +407,23 @@ export async function handle(request, env, ctx) {
     await setKv(env, kk(id, 'trip'), JSON.stringify({ items: [] }));
     return json({ ok: true, id });
   }
-  const tm = path.match(/^\/api\/trips\/([a-z0-9]{8,20})$/);
-  if (tm && (method === 'PATCH' || method === 'DELETE')) {
-    if (tm[1] === 'main' || (await roleOf(env, tm[1], who, full)) !== 'edit') return fail('Introuvable', 404);
+  const tm = path.match(/^\/api\/trips\/(main|[a-z0-9]{8,20})(\/leave)?$/);
+  // Quitter un voyage partagé : chacun peut se retirer lui-même.
+  if (tm?.[2] && method === 'POST') {
+    if (await ownerOf(env, tm[1], who) || !(await roleOf(env, tm[1], who, full))) return fail('Introuvable', 404);
+    const list = await membersOf(env, tm[1]); delete list[who];
+    await saveMembers(env, tm[1], { list });
+    return json({ ok: true });
+  }
+  if (tm && !tm[2] && (method === 'PATCH' || method === 'DELETE')) {
+    if (!(await ownerOf(env, tm[1], who)) || (tm[1] === 'main' && method === 'DELETE')) return fail('Introuvable', 404);
     if (method === 'DELETE') { await wipe(env, tm[1]); return json({ ok: true }); }
     const b = await request.json().catch(() => ({})), title = typeof b.title === 'string' ? b.title.trim().slice(0, 80) : '';
-    if (title) await env.DB.prepare('UPDATE tp_trips SET title = ? WHERE id = ?').bind(title, tm[1]).run();
-    if (Array.isArray(b.readers)) await env.DB.prepare('UPDATE tp_trips SET readers = ? WHERE id = ?').bind(JSON.stringify([...new Set(b.readers)].filter((x) => typeof x === 'string' && known(x) && x !== who)), tm[1]).run();
+    const asked = b.members && typeof b.members === 'object' && !Array.isArray(b.members) ? Object.entries(b.members) : Array.isArray(b.readers) ? b.readers.map((w) => [w, 'read']) : null, common_ = tm[1] === 'main';
+    // On ne touche qu'aux personnes qu'on voit ; les autres partages restent.
+    let list = null;
+    if (asked) { list = await membersOf(env, tm[1]); if (Array.isArray(b.readers)) list = {}; for (const [w, l] of asked) { if (typeof w !== 'string' || !known(w) || w === who || (common_ && Object.hasOwn(PEOPLE, w)) || (viewer && !Object.hasOwn(PEOPLE, w))) continue; if (LEVELS.includes(l)) list[w] = l; else delete list[w]; } }
+    await saveMembers(env, tm[1], { title: title || undefined, list: list || undefined });
     return json({ ok: true });
   }
 
@@ -417,6 +433,17 @@ export async function handle(request, env, ctx) {
     let next; try { next = JSON.parse(text); } catch { return fail('JSON invalide'); }
     if (!Array.isArray(next?.items) || next.items.length > 300 || next.items.some((i) => !i || typeof i !== 'object' || !/^[\w-]{1,60}$/.test(i.id) || !/^\d{4}-\d\d-\d\d$/.test(i.day))) return fail('Itinéraire invalide');
     for (const i of next.items) delete i.key;
+    const cur = (await getJson(env, kk(t, 'trip'))) || { items: [] }, gone = new Set(Array.isArray(next.gone) ? next.gone : []); delete next.gone;
+    if (adding) {
+      // Celui qui ajoute ne touche qu'à ses étapes : tout le reste vient de la version enregistrée.
+      const kept = cur.items.filter((i) => i.by !== who), taken = new Set(kept.map((i) => i.id)), mine = next.items.filter((i) => i.by === who && !taken.has(i.id));
+      if (mine.length > 60) return fail('60 étapes au maximum');
+      next = { ...cur, items: [...kept, ...mine.map((i) => ({ ...i, links: (Array.isArray(i.links) ? i.links : []).filter((l) => Array.isArray(l) && /^https?:\/\//.test(l[1])) }))] };
+    } else {
+      // Une copie un peu ancienne ne doit pas effacer ce qu'un autre vient d'ajouter.
+      const have = new Set(next.items.map((i) => i.id));
+      next.items.push(...cur.items.filter((i) => i.by && i.by !== who && !have.has(i.id) && !gone.has(i.id)));
+    }
     await setKv(env, kk(t, 'trip'), JSON.stringify(next));
     return json({ ok: true });
   }

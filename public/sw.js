@@ -1,7 +1,7 @@
 // Hors ligne d'abord. On ne garde que les réponses signées par notre serveur (en-tête X-App),
 // pour qu'un portail Wi-Fi de gare ou d'hôtel ne puisse pas remplacer le carnet.
 // Tout changement de l'interface demande de changer VERSION : les téléphones se mettent alors à jour d'un bloc.
-const VERSION = '4.1';
+const VERSION = '5.0';
 const SHELL = 'tp-shell-v1', DATA = 'tp-data-v1';
 const STATIC = ['app.js', 'map.js', 'calc.js', 'gare.js', 'zip.js', 'app.css', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/maplibre.js', 'vendor/maplibre-worker.js', 'vendor/maplibre.css']
   .map((f) => `/${f}`)
@@ -38,6 +38,8 @@ async function data(req) {
       await Promise.all([caches.delete(DATA), caches.open(SHELL).then((c) => c.delete('/'))]);
       return res;
     }
+    // Plus invité à ce voyage : la copie du téléphone part aussi.
+    if (ours && res.status === 404) { await cache.delete(key); return res; }
     if (ours && res.ok) { await cache.put(key, res.clone()); return res; }
     return saved || res;
   } catch (e) { if (saved) return saved; throw e; }

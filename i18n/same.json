@@ -150,5 +150,9 @@
  "gare_origine_code_uic=\"{0}\" and gare_destination_code_uic=\"{1}\"",
  "wiki {0}",
  "{0}, CC BY-SA",
- "when set"
+ "when set",
+ "Avanti",
+ "Lumo",
+ "National Rail",
+ "rows trips"
 ]

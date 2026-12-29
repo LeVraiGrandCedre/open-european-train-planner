@@ -14,17 +14,17 @@ const near = (text, [lat, lon]) => {
 
 // Texte de BR Fares : on ne garde que les allers simples valables dans le train choisi. « Lumo services only » ne vaut rien chez LNER.
 export function readBritish(text, operator) {
-  const out = { second: [], first: [] }, me = String(operator || '').toLowerCase(), last = me.split(' ')[0];
+  const out = { second: [], first: [], back: [] }, me = String(operator || '').toLowerCase(), last = me.split(' ')[0];
   let cls = null;
   for (const line of String(text).split('\n')) {
     const head = line.match(/^(STANDARD|FIRST)[A-Z ]* · (SINGLES|RETURNS)(.*)/);
     if (head) {
       const only = head[3].match(/(?:Valid only )?([A-Za-z ]+?) (?:services only|services\.)|only on ([A-Za-z ]+?) services/i), name = (only?.[1] || only?.[2] || '').replace(/^.*\bonly /i, '').trim().toLowerCase();
-      cls = head[2] === 'SINGLES' && (!name || (last && name.includes(last)) || me.includes(name)) ? (head[1] === 'FIRST' ? 'first' : 'second') : null;
+      cls = (!name || (last && name.includes(last)) || me.includes(name)) ? (head[2] === 'SINGLES' ? (head[1] === 'FIRST' ? 'first' : 'second') : head[1] === 'FIRST' ? null : 'back') : null;
     } else if (/^PlusBus/.test(line)) cls = null;
     else if (cls) { const p = line.match(/Public: adult £([\d,.]+)/); if (p) out[cls].push(Number(p[1].replace(/,/g, ''))); }
   }
-  return { cur: 'GBP', second: span(out.second), first: span(out.first), src: 'BR Fares', early: /has Advance fares/.test(text) };
+  return { cur: 'GBP', second: span(out.second), first: span(out.first), back: span(out.back)?.[0] ?? null, src: 'BR Fares', early: /has Advance fares/.test(text) };
 }
 
 export function readSwiss(d) {
@@ -81,7 +81,7 @@ export async function fare(q, store, now = Date.now()) {
   if (!kind) return null;
   const today = new Date(now).toISOString().slice(0, 10), day = q.day > today ? q.day : today, at = (p) => p.map((x) => x.toFixed(2)).join('_');
   const op = String(q.op || '').toLowerCase().replace(/[^a-z]/g, '').slice(0, 24);
-  const id = `fare:${kind}:${{ ch: `${q.uic}:${q.uicTo}`, gb: `${q.crs}:${q.crsTo}:${op}` }[kind] || `${at(q.a)}:${at(q.b)}:${/ouigo/i.test(`${q.op} ${q.line}`) ? 'ouigo' : op}${kind === 'rj' ? `:${day}:${q.time}` : ''}`}`;
+  const id = `fare:${kind === 'gb' ? 'gb2' : kind}:${{ ch: `${q.uic}:${q.uicTo}`, gb: `${q.crs}:${q.crsTo}:${op}` }[kind] || `${at(q.a)}:${at(q.b)}:${/ouigo/i.test(`${q.op} ${q.line}`) ? 'ouigo' : op}${kind === 'rj' ? `:${day}:${q.time}` : ''}`}`;
   const old = JSON.parse((await store.get(id)) || 'null');
   if (old && now - old.at < (old.v ? KEEP[kind] : 1) * DAY) return old.v;
   if (!(await store.take(kind))) return old?.v || null;

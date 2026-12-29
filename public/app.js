@@ -1,8 +1,8 @@
-/* v4.1 */
+/* v5.0 */
 import { unzip } from '/zip.js';
 import * as carte from '/map.js';
 import { plan, gareOf } from '/gare.js';
-import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, carbon, resState, legLate, weatherPlaces, spot, gates, leaveState, rideText, speedOf, topSpeed, shotAt, onLine, passing, oncomingSide, toBuy, spotsAlong, readSpots, sameName, compare, verdict, passFee, seatsGermany, bikeRule } from '/calc.js';
+import { COMMA, MIN, hm, plus, shift as shiftTime, span, zoneGap, sorted, dayList, onDay as dayItems, vector, dir, far, decode, chf, balance as settle, cents, shares, keptChf, guess, costGroups, isTransfer, CATS, parseAmount, timeline, fastRuns, timeThere, kmAt, timeAt, kms, project, pointAt, carbon, resState, legLate, weatherPlaces, spot, gates, leaveState, rideText, speedOf, topSpeed, shotAt, onLine, passing, oncomingSide, toBuy, spotsAlong, readSpots, sameName, compare, verdict, passFee, seatsGermany, isGerman, bikeRule } from '/calc.js';
 
 const $ = (s) => document.querySelector(s);
 const main = $('#main');
@@ -35,6 +35,8 @@ const ICONS = {
   walk: 'M13 4.5h.01M9 21l2.5-6-2.5-3 1-4.5 3 1 1.5 3 3 1M10 7.5 7 9.5V13M11.5 15l3 2 1 4',
   hotel: 'M3 5v14M3 16h18M21 19v-6a3 3 0 0 0-3-3h-7v6M7 12.5h.01',
   note: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.500 9.700l5.900-.9Z',
+  person: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM4.500 20.500c.6-4 3.600-6 7.500-6s6.900 2 7.500 6',
+  key: 'M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM11 12.500 20 3.500M16.500 7l3 3',
   bike: 'M6 13.5a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7ZM18 13.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7ZM6 17l3.500-8h6L18 17M9.500 9l4 8M8 6h3M15.500 9l-1-3.500h3',
   speed: 'M4.5 18a9 9 0 1 1 15 0M12 13l4-5M12 13h.01',
   plan: 'M12 21s7-6.200 7-11.500a7 7 0 0 0-14 0C5 14.800 12 21 12 21ZM12 9.500h.01',
@@ -316,6 +318,8 @@ const leg = (i, moving) => {
 };
 const seatText = (s) => s && `Voiture\u00a0${s.coach} · ${s.room ? `Cabine\u00a0${s.room}` : `Place\u00a0${s.seat}`}`;
 // Sans billet à nous, le billet est le pass : le bouton ouvre l'app Interrail.
+// Organiser le voyage, ou seulement ses propres étapes quand on est invité à ajouter.
+const canEdit = (i) => !me.viewer || (me.adds && i.by === me.who);
 const ticketButtons = (i) => !docsFor(i).length && APPS[i.app] ? [appLink(i.app)] : !docsFor(i).length && tid !== 'main' && !me.viewer && i.type === 'train' ? [h('button', { class: 'line', onclick: () => ticketWhere(i) }, icon('ticket'), 'Billet')] : !docsFor(i).length && needsPass(i) ? [passLink('primary', 'Billet', 'ticket')] : docsFor(i).map((d, n, all) => h('button', { class: 'primary', onclick: () => openDoc(d) }, icon('ticket'), all.length > 1 ? `Billet ${n + 1}` : 'Billet'));
 function deck(i) {
   if (!i.plan || !seatOf(i)) return null;
@@ -534,7 +538,7 @@ function hero(i) {
   // Toute la carte ouvre le détail, sauf ses boutons et la petite carte.
   return h('article', { class: 'hero card', onclick: (e) => { if (!e.target.closest('button, a, .mini')) details(i); } },
     h('p', { class: 'tag' }, train ? moving ? 'À bord' : 'Prochain train' : i.type === 'hotel' ? 'Ce soir' : v ? `Eurostar de ${hm(v.e.start)}` : moving ? 'Maintenant' : 'Prochaine étape'),
-    h('div', { class: 'hbar' }, icon(kind(i)), h('h2', {}, svc || (train ? route : i.type === 'hotel' ? 'Hôtel' : v ? v.title : i.type === 'walk' ? 'Correspondance' : 'Étape')), h('button', { class: 'dots', 'aria-label': 'Détails', onclick: () => details(i) }, icon('more'))),
+    h('div', { class: 'hbar' }, icon(kind(i)), h('h2', {}, svc || (train ? route : i.type === 'hotel' ? 'Hôtel' : v ? v.title : i.type === 'walk' ? 'Correspondance' : 'Étape')), h('button', { class: 'dots', 'aria-label': 'Détails', onclick: () => details(i) }, icon('next'))),
     train || v ? h('p', { class: 'count' }, big.length < 10 ? flap(`tick:${i.id}`, big, { id: 'tick' }) : h('b', { id: 'tick' }, big), h('span', {}, small)) : h('p', { class: 'route' }, route),
     train && delayBar(i),
     train && gateLine(i),
@@ -854,6 +858,7 @@ function details(i) {
     i.warn && h('p', { class: 'warn said' }, i.warn),
     !v && i.info?.length > 0 && h('ul', { class: 'list' }, i.info.map((x) => h('li', {}, x))),
     h('div', { class: 'acts' }, ticketButtons(i), t && goButton(t, 'line')),
+    i.ride && !docsFor(i).length && buyRows(legsOf(i)),
     ride && !ride.moving && [ride.map, ride.list],
     h('div', { class: 'menu' },
       i.type !== 'train' && gareRows(i),
@@ -870,7 +875,7 @@ function details(i) {
         !me.viewer && i.type === 'train' && resRows(i),
         !me.viewer && (docsFor(i).length > 0 || i.type !== 'train' || tid === 'main' || APPS[i.app]) && act('ticket', docsFor(i).length ? 'Ajouter un billet' : 'Billet', { onclick: () => ticketWhere(i) }),
         !me.viewer && i.type === 'train' && i.custom && !i.legs?.length && act('coach', 'Voiture et place', { onclick: () => seatForm(i) }),
-        !me.viewer && h('button', { class: 'danger', onclick: () => confirm(`Retirer « ${i.title} » ?`) && saveTrip({ ...me.trip, items: me.trip.items.filter((x) => x.id !== i.id) }) }, 'Retirer cette étape')))));
+        canEdit(i) && h('button', { class: 'danger', onclick: () => confirm(`Retirer « ${i.title} » ?`) && saveTrip({ ...me.trip, gone: [i.id], items: me.trip.items.filter((x) => x.id !== i.id) }) }, 'Retirer cette étape')))));
 }
 // Les codes à recopier sont affichés à côté du lien : la page de l'opérateur ne permet pas de les pré-remplir.
 function booking(i) {
@@ -936,12 +941,17 @@ function viewDay() {
     now_ && [h('div', { class: 'current' }, hero(now_)), tools(now_)],
     list.length ? h('ul', { class: 'rows' }, list.map((i) => row(i, day))) : !now_ && !past.length && h('p', { class: 'empty' }, 'Rien de prévu.'),
     morrow.length > 0 && h('section', { class: 'then' }, h('h3', {}, 'Demain'), h('ul', { class: 'rows' }, morrow.map((i) => row(i, i.day)))),
-    past.length > 0 && h('details', { class: 'earlier' }, h('summary', {}, 'Plus tôt', h('small', {}, past.length)), h('ul', { class: 'rows' }, past.map((i) => row(i, day)))),
-    !me.viewer && h('button', { class: 'ask add', onclick: () => sheet('Ajouter', h('div', { class: 'menu' },
-      act('train', 'Un trajet', { onclick: () => { back(); search.when = day === today() ? '' : `${day}T08:00`; search.list = null; search.to = null; search.error = ''; go('go'); } }),
-      act('plan', 'Une étape', { onclick: stepForm }), act('ticket', 'Un billet', { onclick: () => ticketForm() }))) }, icon('plus'), h('span', {}, 'Ajouter')));
+    past.length > 0 && h('details', { class: 'earlier' }, h('summary', {}, 'Plus tôt', h('small', {}, past.length)), h('ul', { class: 'rows' }, past.map((i) => row(i, day)))));
 }
 
+// « + » : ce qu'on ajoute dépend de l'écran.
+function addSheet() {
+  if (tab === 'docs') return ticketForm();
+  if (tab === 'costs') return costForm();
+  sheet('Ajouter', h('div', { class: 'menu' },
+    act('train', 'Un trajet', { onclick: () => { back(); search.when = day === today() || !day ? '' : `${day}T08:00`; search.list = null; search.to = null; search.error = ''; go('go'); } }),
+    act('plan', 'Une étape', { onclick: stepForm }), !me.viewer && act('ticket', 'Un billet', { onclick: () => ticketForm() }), !me.viewer && tid === 'main' && act('money', 'Une dépense', { onclick: () => costForm() })));
+}
 // ---- calendrier du voyage
 function calendar() {
   const wx = (d) => { const p = weatherPlaces(items(), me.geo, d).at(-1), w = p && forecast(p.p, d); return w && h('span', { class: 'wx' }, icon(sky(w.sky)[1]), `${w.max}°`); };
@@ -1052,6 +1062,7 @@ const legsView = (legs) => h('ul', { class: 'legs' }, legs.map((l) => h('li', { 
     h('b', {}, l.from, l.platform && h('span', { class: 'quay' }, h('small', {}, 'Quai '), l.platform)), h('p', {}, [l.line || l.operator || MODE[l.mode], l.headsign && `vers ${l.headsign}`].filter(Boolean).join(' ')), l.cancelled && h('p', { class: 'warn' }, 'Supprimé'), l.checked === false && h('p', { class: 'warn' }, 'Introuvable dans l’horaire officiel'),
     h('b', {}, `${hm(l.stop)} ${l.to}`, l.arrPlatform && h('span', { class: 'quay' }, h('small', {}, 'Quai '), l.arrPlatform))))));
 // Où acheter : une ligne par vendeur. Sans clé ni commission, on ne connaît pas les prix : la compagnie évite au moins les frais des revendeurs.
+const advance = (op) => op && ([[/lner|north eastern/i, 'LNER', 'https://www.lner.co.uk/'], [/scotrail/i, 'ScotRail', 'https://www.scotrail.co.uk/'], [/avanti/i, 'Avanti', 'https://www.avantiwestcoast.co.uk/'], [/lumo/i, 'Lumo', 'https://www.lumo.co.uk/']].find(([re]) => re.test(op))?.slice(1) || ['National Rail', 'https://www.nationalrail.co.uk/']);
 function buyRows(legs) {
   const list = toBuy(legs), seat = seatRow(legs);
   if (!list.length) return null;
@@ -1060,7 +1071,10 @@ function buyRows(legs) {
     priceOf(b).then((d) => { const t = priceText(d); if (t) small.textContent = `${t}${d.price.early ? ', plein tarif' : ''} · ${b.shop?.name || d.price.src}`; }).catch(() => {});
     return b.shop ? h('a', { href: b.shop.url, target: '_blank', rel: 'noopener noreferrer' }, icon('ticket'), text, icon('out')) : h('div', {}, icon('ticket'), text);
   });
-  return [h('h3', { class: 'buyh' }, 'Acheter le billet'), h('div', { class: 'menu buy' }, rows, seat)];
+  // Grande-Bretagne : le plein tarif se prend n'importe quand ; sur les longs trajets, la compagnie vend moins cher à l'avance.
+  const early = h('div', { class: 'menu' }), gb = list.filter((b) => b.shop?.name === 'BR Fares');
+  Promise.all(gb.map(async (b) => ((p) => p?.early && p.second?.[0] >= 30 && b.legs[0].operator)((await priceOf(b))?.price))).then((ops) => { const [name, url] = advance(ops.find(Boolean)) || []; if (url) early.append(h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, icon('ticket'), h('span', {}, 'Billets à l’avance', h('small', { class: 'sub' }, `Souvent moins chers, pour un train précis · ${name}`)), icon('out'))); }).catch(() => {});
+  return [h('h3', { class: 'buyh' }, 'Acheter le billet'), h('div', { class: 'menu buy' }, rows, seat), early];
 }
 // ---- repères : les lieux à ne pas manquer, chacun choisit ceux qui l'avertissent
 const spotKm = (i, p) => { const l = me.tracks?.[i.id]?.line; return l ? project(l, kms(l), p).off : 0; };
@@ -1137,7 +1151,7 @@ function openRoute(r) {
   }), legsView(s.legs), bikeRows(r.legs), buyRows(r.legs), a && !me.guest && h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: () => {
     const single = ride.length === 1;
     addTo({
-      id: `x${Date.now().toString(36)}`, custom: true, type: 'train', day: a.start.slice(0, 10), title: `${single ? /^[A-Z]{2,}\s?\d/.test(a.line || '') && !a.crs ? a.line : a.line && a.operator && !a.line.includes(a.operator) ? `${a.operator} ${a.line}` : a.operator || a.line : 'Trajet'} · ${name(search.from, a.from)} → ${name(search.to, b.to)}`,
+      id: `x${Date.now().toString(36)}`, by: me.who, custom: true, type: 'train', day: a.start.slice(0, 10), title: `${single ? /^[A-Z]{2,}\s?\d/.test(a.line || '') && !a.crs ? a.line : a.line && a.operator && !a.line.includes(a.operator) ? `${a.operator} ${a.line}` : a.operator || a.line : 'Trajet'} · ${name(search.from, a.from)} → ${name(search.to, b.to)}`,
       from: a.from, to: b.to, start: a.start, stop: b.stop, path: [a.a, ...(single ? [] : ride.slice(1).map((l) => l.a)), b.b], info: single ? [] : [`${ride.length - 1} changement${ride.length > 2 ? 's' : ''}`], legs: r.legs, live: a.ch && b.chTo ? { type: 'ch', from: a.from, to: b.to } : single && a.crs && b.crsTo ? { type: 'uk', from: a.crs, to: b.crsTo } : { type: 'ti' },
     }, name(search.to, b.to));
   } }, icon('plus'), 'Ajouter au voyage')));
@@ -1325,20 +1339,54 @@ async function openTrip(id, t = 'day') {
   render();
 }
 const span_ = (a, b) => { const f = (d, o) => new Intl.DateTimeFormat('fr-CH', { ...o, timeZone: 'UTC' }).format(new Date(`${d}T12:00Z`)); return !a ? 'Sans date' : a === b ? f(a, { weekday: 'long', day: 'numeric', month: 'long' }) : `${f(a, a.slice(0, 7) === b.slice(0, 7) ? { day: 'numeric' } : { day: 'numeric', month: 'long' })} au ${f(b, { day: 'numeric', month: 'long' })}`; };
+const tripName = (x) => x?.title || (x?.id === 'main' ? `Voyage de ${both()}` : 'Voyage');
+// Qui en est : une pastille par personne.
+const faces = (x) => { const all = [...(x.owners || []), ...Object.keys(x.members || {})]; return all.length > 1 && h('span', { class: 'faces', 'aria-label': all.map((w) => NAMES[w] || x.by).join(', ') }, all.slice(0, 4).map((w) => h('i', { 'aria-hidden': 'true' }, (NAMES[w] || x.by || '?').slice(0, 1).toUpperCase()))); };
 function viewHome() {
-  $('#days').hidden = true; $('#mapview').hidden = true; main.hidden = false;
+  $('#days').hidden = true; $('#mapview').hidden = true; main.hidden = false; bar({ person: true });
   $('#hello').replaceChildren('Mes voyages');
   document.documentElement.style.setProperty('--c', '#141414'); $('meta[name=theme-color]').content = '#141414';
   drawn = '';
   const list = me.trips || [], t = today(), when = (x) => (!x.stop || x.start > t ? 'À venir' : x.stop < t ? 'Passés' : 'En cours');
   const card = (x) => {
     const b = h('span', { class: 'badge' }, icon(x.n ? 'train' : 'plan')); b.style.background = when(x) === 'En cours' ? '#C4231B' : when(x) === 'Passés' ? '#8A8A86' : '#0A5FCC';
-    return h('li', {}, h('button', { class: 'row', onclick: () => openTrip(x.id) }, b, h('span', { class: 'txt' }, h('b', {}, x.title || (x.id === 'main' ? `Voyage de ${both()}` : 'Voyage')), h('small', {}, [span_(x.start, x.stop), x.role === 'read' && x.id !== 'main' && `de ${x.by}`, x.role === 'read' && 'lecture'].filter(Boolean).join(' · '))), icon('next')));
+    return h('li', {}, h('button', { class: 'row', onclick: () => openTrip(x.id) }, b, h('span', { class: 'txt' }, h('b', {}, tripName(x)), h('small', {}, [span_(x.start, x.stop), x.role !== 'edit' && `par ${x.by}`].filter(Boolean).join(' · ')), faces(x))),
+      !me.guest && h('button', { class: 'dots', 'aria-label': `Gérer : ${tripName(x)}`, onclick: () => manage(x.id) }, icon('more')));
   };
   main.replaceChildren(
     h('section', { class: 'hero ask-go' }, h('div', { class: 'fields' }, h('button', { class: 'field', onclick: () => { go('go'); pick('to'); } }, icon('find'), h('span', {}, 'Où vas-tu ?')))),
-    h('section', { class: 'panel' }, ...['En cours', 'À venir', 'Passés'].map((g) => [g, list.filter((x) => when(x) === g).sort((a, b) => (g === 'Passés' ? -1 : 1) * (a.start || '9').localeCompare(b.start || '9'))]).filter(([, l]) => l.length).map(([g, l]) => h('section', { class: 'cday-list' }, h('h3', {}, h('span', {}, g)), h('ul', { class: 'rows costs' }, l.map(card)))),
+    h('section', { class: 'panel' }, ...['En cours', 'À venir', 'Passés'].map((g) => [g, list.filter((x) => when(x) === g).sort((a, b) => (g === 'Passés' ? -1 : 1) * (a.start || '9').localeCompare(b.start || '9'))]).filter(([, l]) => l.length).map(([g, l]) => h('section', { class: 'cday-list' }, h('h3', {}, h('span', {}, g)), h('ul', { class: 'rows trips' }, l.map(card)))),
+      !list.length && h('p', { class: 'empty' }, 'Aucun voyage pour l’instant.'),
       me.guest ? h('button', { class: 'ask add', onclick: unlockForm }, icon('plus'), h('span', {}, 'Entrer mon code pour créer mes voyages'), icon('next')) : h('button', { class: 'ask add', onclick: () => newTrip() }, icon('plus'), h('span', {}, 'Nouveau voyage'))));
+}
+// Barre du haut : retour à gauche ; à droite, ajouter, calendrier, puis le reste.
+function bar({ add, cal, more, person }) {
+  $('#add').hidden = !add; $('#cal').hidden = !cal; $('#menu').hidden = !(more || person);
+  $('#menu').replaceChildren(icon(person ? 'person' : 'more')); $('#menu').setAttribute('aria-label', person ? 'Mon compte' : 'Plus');
+}
+// ---- gérer un voyage : son nom, qui en est, et ce que chacun peut y faire
+const LEVELS = [['', 'Aucun accès'], ['read', 'Peut voir'], ['add', 'Peut ajouter']];
+async function manage(id) {
+  const x = (me.trips || []).find((y) => y.id === id); if (!x) return;
+  if (x.role !== 'edit') return sheet(tripName(x), h('ul', { class: 'people' }, x.owners.map((w) => h('li', {}, h('span', {}, NAMES[w] || x.by), h('small', {}, 'Organise'))), h('li', {}, h('span', {}, 'Toi'), h('small', {}, x.role === 'add' ? 'Peut ajouter' : 'Peut voir'))),
+    h('div', { class: 'menu' }, h('button', { class: 'danger', onclick: async () => { if (!confirm(`Quitter « ${tripName(x)} » ? Il faudra une nouvelle invitation pour y revenir.`)) return; try { await api(`trips/${id}/leave`, { method: 'POST' }, 'main'); await leaveTrip(id); } catch (e) { alert(e.message); } } }, 'Quitter ce voyage')));
+  const others = Object.keys(NAMES).filter((w) => !x.owners.includes(w)), boss = PAIR.includes(me.who);
+  const form = h('form', { onsubmit: async (e) => {
+    e.preventDefault(); const b = e.target.querySelector('.primary'); b.disabled = true;
+    try { await post(`trips/${id}`, { title: form.title.value, members: Object.fromEntries(others.map((w) => [w, form[`m-${w}`].value])) }, 'PATCH', 'main'); back(); await load(); } catch (err) { alert(err.message); b.disabled = false; }
+  } }, h('label', { for: 't2' }, 'Nom'), h('input', { id: 't2', name: 'title', required: true, maxlength: 80, autocomplete: 'off', value: tripName(x) }),
+  h('p', { class: 'lbl' }, 'Personnes'),
+  h('ul', { class: 'people' }, x.owners.map((w) => h('li', {}, h('span', {}, NAMES[w], w === me.who && ' (toi)'), h('small', {}, 'Organise'))),
+    others.map((w) => h('li', {}, h('label', { for: `m-${w}` }, NAMES[w]), h('select', { id: `m-${w}`, name: `m-${w}` }, LEVELS.map(([v, t]) => h('option', { value: v, selected: v === (x.members?.[w] || '') }, t)))))),
+  h('p', { class: 'note' }, 'Voir : programme, carte et direct. Ajouter : aussi ses propres étapes. Jamais tes billets, tes codes ni les dépenses.'),
+  h('button', { class: 'primary' }, 'Enregistrer'));
+  sheet('Gérer le voyage', form, h('div', { class: 'menu' },
+    boss && act('person', 'Personnes et invitations', { onclick: people }),
+    id === 'main' ? h('button', { class: 'danger', onclick: wipe }, 'Supprimer le voyage') : h('button', { class: 'danger', onclick: async () => { if (!confirm(`Supprimer « ${tripName(x)} » et ses billets ?`)) return; try { await api(`trips/${id}`, { method: 'DELETE' }, 'main'); await leaveTrip(id); } catch (e) { alert(e.message); } } }, 'Supprimer le voyage')));
+}
+async function leaveTrip(id) {
+  await (await caches.open(DATA)).delete(`/api/me${id === 'main' ? '' : `?t=${id}`}`);
+  back(); tid = 'main'; store('tp-voyage', 'main'); home = true; await load();
 }
 function newTrip(then, title = '') {
   sheet('Nouveau voyage', h('form', { onsubmit: async (e) => {
@@ -1346,19 +1394,6 @@ function newTrip(then, title = '') {
     const b = e.target.querySelector('.primary'); b.disabled = true;
     try { const { id } = await post('trips', { title: e.target.title.value }); if (then) await then(id); else { back(); await openTrip(id); } } catch (err) { alert(err.message); b.disabled = false; }
   } }, h('label', { for: 't1' }, 'Nom'), h('input', { id: 't1', name: 'title', required: true, maxlength: 80, autocomplete: 'off', value: title, placeholder: 'Berlin' }), h('button', { class: 'primary' }, 'Créer')));
-}
-function tripForm() {
-  const x = me.trips.find((y) => y.id === tid) || {};
-  sheet('Nom et partage', h('form', { onsubmit: async (e) => {
-    e.preventDefault();
-    try { await post(`trips/${tid}`, { title: e.target.title.value, readers: [...e.target.querySelectorAll('[name=reader]:checked')].map((c) => c.value) }, 'PATCH'); back(); await load(); } catch (err) { alert(err.message); }
-  } }, h('label', { for: 't2' }, 'Nom'), h('input', { id: 't2', name: 'title', required: true, maxlength: 80, value: x.title || '' }),
-  h('p', { class: 'lbl' }, 'Visible aussi par'), h('div', { class: 'menu' }, Object.keys(NAMES).filter((w) => w !== me.who).map((w) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'reader', value: w, checked: x.readers?.includes(w) }), NAMES[w]))),
-  h('p', { class: 'note' }, 'Programme, carte et direct. Jamais tes billets ni tes codes.'), h('button', { class: 'primary' }, 'Enregistrer')),
-  h('div', { class: 'menu' }, h('button', { class: 'danger', onclick: async () => {
-    if (!confirm(`Supprimer « ${x.title} » et ses billets ?`)) return;
-    try { await api(`trips/${tid}`, { method: 'DELETE' }); await (await caches.open(DATA)).delete(`/api/me?t=${tid}`); back(); tid = 'main'; store('tp-voyage', 'main'); home = true; await load(); } catch (e) { alert(e.message); }
-  } }, 'Supprimer ce voyage')));
 }
 function unlockForm() {
   sheet('Entrer mon code', h('form', { onsubmit: async (e) => {
@@ -1368,7 +1403,7 @@ function unlockForm() {
 }
 // Ajoute un trajet au bon voyage : celui qui est ouvert, un autre, ou un nouveau.
 function addTo(item, title) {
-  const mine = (me.trips || []).filter((x) => x.role === 'edit' && (!x.stop || x.stop >= today()));
+  const mine = (me.trips || []).filter((x) => x.role !== 'read' && (!x.stop || x.stop >= today()));
   const put = async (id) => {
     const cur = id === tid ? me.trip : (await api('me', {}, id)).trip;
     await post('trip', { checklist: [], ...cur, items: [...(cur?.items || []), item] }, 'PUT', id);
@@ -1377,19 +1412,28 @@ function addTo(item, title) {
   const run = (id) => put(id).catch((e) => alert(e.message));
   if (!mine.length) return newTrip(put, title);
   if (mine.length === 1 && mine[0].id === tid) return run(tid);
-  sheet('Ajouter à', h('div', { class: 'menu' }, mine.map((x) => h('button', { onclick: () => run(x.id) }, icon('train'), h('span', {}, x.title || `Voyage de ${both()}`), h('small', {}, x.start ? span_(x.start, x.stop) : ''))), h('button', { onclick: () => newTrip(put, title) }, icon('plus'), h('span', {}, 'Nouveau voyage'))));
+  sheet('Ajouter à', h('div', { class: 'menu' }, mine.map((x) => h('button', { onclick: () => run(x.id) }, icon('train'), h('span', {}, tripName(x)), h('small', {}, x.start ? span_(x.start, x.stop) : ''))), h('button', { onclick: () => newTrip(put, title) }, icon('plus'), h('span', {}, 'Nouveau voyage'))));
 }
 
 // ---- billet rangé dans une autre app. CFF, DB, SNCF et BVG publient un lien qui ouvre leur app, ou leur site si elle n'est pas installée.
 const APPS = { sbb: ['CFF', 'https://app.sbbmobile.ch/ticketlist'], db: ['DB Navigator', 'https://www.bahn.de/app/ticket'], bvg: ['BVG', 'https://www.bvg.de/de/Tickets/Mobil'], sncf: ['SNCF Connect', 'https://www.sncf-connect.com/app/trips'], autre: ['Autre app', 'shortcuts://run-shortcut?name=Billet'] };
 const appLink = (k) => h('a', { class: 'btn primary', href: APPS[k][1], ...(APPS[k][1].startsWith('https') ? { target: '_blank', rel: 'noopener noreferrer' } : {}) }, icon('ticket'), k === 'autre' ? 'Billet' : `Billet ${APPS[k][0]}`);
 const patchItem = (i, change) => saveTrip({ ...me.trip, items: me.trip.items.map((x) => (x.id === i.id ? { ...x, ...change } : x)) });
+// Les trains d'une étape, même quand elle n'est qu'une option notée à la main.
+const legsOf = (i) => (i.legs?.some((l) => l.mode === 'train') ? i.legs : i.ride ? [i.ride] : i.type === 'train' ? [{ mode: 'train', from: i.from, to: i.to, start: i.start, operator: split(i)[1] || '', line: '', a: i.path?.[0], b: i.path?.at(-1), ...(i.live?.type === 'uk' ? { crs: i.live.from, crsTo: i.live.to } : {}) }] : []);
+// L'app de la compagnie de ce train, et elle seule.
+function appsFor(legs) {
+  const text = legs.map((l) => `${l.operator || ''} ${l.line || ''}`).join(' '), ch = legs.some((l) => l.ch || l.uic) || /sbb|cff/i.test(text);
+  return [ch && 'sbb', legs.some(isGerman) || /db regio|deutsche bahn/i.test(text) ? 'db' : null, /bvg|s-bahn berlin/i.test(text) && 'bvg', /sncf|tgv|ouigo|\bter\b/i.test(text) && !/lyria/i.test(text) && 'sncf'].filter(Boolean);
+}
 function ticketWhere(i) {
-  sheet('Billet', h('div', { class: 'menu' },
-    h('button', { onclick: () => ticketForm(i.id) }, icon('ticket'), h('span', {}, 'Ajouter un PDF ou une image'), icon('next')),
-    Object.entries(APPS).filter(([k]) => k !== 'autre').map(([k, [name]]) => h('button', { onclick: () => patchItem(i, { app: k }) }, icon('out'), h('span', {}, `Dans l’app ${name}`), i.app === k && icon('ok'))),
-    h('button', { onclick: () => sheet('Ouvrir une autre app', h('ol', { class: 'steps' }, h('li', {}, 'Touche « Créer le raccourci ».'), h('li', {}, 'Cherche l’action « Ouvrir l’app » et choisis celle de ton billet.'), h('li', {}, 'Renomme le raccourci : Billet.')), h('div', { class: 'acts' }, h('a', { class: 'btn line', href: 'shortcuts://create-shortcut' }, 'Créer le raccourci'), h('button', { class: 'primary', onclick: () => patchItem(i, { app: 'autre' }) }, 'C’est fait'))) }, icon('out'), h('span', {}, 'Dans une autre app'), icon('next')),
-    i.app && h('button', { class: 'danger', onclick: () => patchItem(i, { app: null }) }, 'Retirer le lien')));
+  const legs = legsOf(i), mine = appsFor(legs);
+  sheet('Billet', buyRows(legs) || h('div', { class: 'menu' }, act('find', 'Chercher un train', { onclick: () => { back(); search.when = i.start ? i.start.slice(0, 16) : ''; search.to = null; search.list = null; search.error = ''; go('go'); } })),
+    h('h3', { class: 'buyh' }, 'J’ai déjà mon billet'), h('div', { class: 'menu' },
+      !me.viewer && h('button', { onclick: () => ticketForm(i.id) }, icon('ticket'), h('span', {}, 'Ajouter un PDF ou une image'), icon('next')),
+      mine.map((k) => h('button', { onclick: () => patchItem(i, { app: k }) }, icon('out'), h('span', {}, `Il est dans l’app ${APPS[k][0]}`), i.app === k && icon('ok'))),
+      h('button', { onclick: () => sheet('Ouvrir une autre app', h('ol', { class: 'steps' }, h('li', {}, 'Touche « Créer le raccourci ».'), h('li', {}, 'Cherche l’action « Ouvrir l’app » et choisis celle de ton billet.'), h('li', {}, 'Renomme le raccourci : Billet.')), h('div', { class: 'acts' }, h('a', { class: 'btn line', href: 'shortcuts://create-shortcut' }, 'Créer le raccourci'), h('button', { class: 'primary', onclick: () => patchItem(i, { app: 'autre' }) }, 'C’est fait'))) }, icon('out'), h('span', {}, 'Il est dans une autre app'), icon('next')),
+      i.app && h('button', { class: 'danger', onclick: () => patchItem(i, { app: null }) }, 'Retirer le lien')));
 }
 function seatForm(i) {
   const s = seatOf(i) || {};
@@ -1469,7 +1513,8 @@ const paid = (d) => { const p = d?.price; return p ? { ...p, ...(p.half && prefs
 function priceText(d) {
   const p = paid(d); if (!p) return null;
   const say = (c) => { const x = inChf(p[c], p.cur, d.fx); return x && `${range(x)} CHF en ${c === 'first' ? '1re' : '2e'}`; };
-  return [say('second'), say('first')].filter(Boolean).join(', ');
+  const both = p.back && inChf([p.back, p.back], p.cur, d.fx);
+  return [say('second'), say('first'), both && `aller-retour dès ${range(both)} CHF`].filter(Boolean).join(', ');
 }
 const cdSheet = () => sheet('Réserver chez ČD', h('ol', { class: 'steps' }, h('li', {}, 'Cherche ton train sur le site tchèque ČD.'), h('li', {}, 'À côté du prix, choisis « Purchase reservations only ».'), h('li', {}, 'Indique voiture et place si tu veux les choisir.')), h('p', { class: 'note' }, 'Environ 3 € par train. Annulation gratuite jusqu’à 15 min avant le départ prévu.'), h('div', { class: 'acts' }, h('a', { class: 'btn primary', href: CD.buy, target: '_blank', rel: 'noopener noreferrer' }, icon('out'), 'Ouvrir cd.cz')));
 const euro = (n) => `${n.toFixed(2).replace('.', ',')} €`;
@@ -1480,7 +1525,7 @@ function seatRow(legs) {
 
 // ---- pass ou billets : tout le voyage, dans les deux classes
 const priced = () => items().filter((i) => i.type === 'train' && i.start).flatMap((i) => {
-  const legs = i.legs?.some((l) => l.mode === 'train') ? i.legs : [{ mode: 'train', from: i.from, to: i.to, start: i.start, operator: split(i)[1] || '', line: '', a: i.path?.[0], b: i.path?.at(-1), ...(i.live?.type === 'uk' ? { crs: i.live.from, crsTo: i.live.to } : {}) }];
+  const legs = legsOf(i);
   return toBuy(legs).map((b, n) => ({ i, n, b, day: b.start.slice(0, 10) }));
 });
 function rowOf(x, d) {
@@ -1563,7 +1608,7 @@ function viewDocs() {
         h('button', { class: 'row', onclick: () => openDoc(d) }, badge(i || { type: 'ticket', title: '' }), h('span', { class: 'txt' }, h('b', {}, date && d.title.startsWith(date) ? d.title.slice(6) : d.title), i?.start && h('small', {}, `${date} · ${hm(i.start)}`))),
         h('button', { class: 'dots', 'aria-label': `Options : ${d.title}`, onclick: () => docMenu(d) }, icon('more')));
     })) : h('p', { class: 'empty' }, 'Aucun billet.'),
-    h('div', { class: 'acts' }, h('button', { class: 'line', onclick: () => ticketForm() }, 'Ajouter un billet'), priced().length > 0 && h('button', { class: 'line', onclick: priceSheet }, 'Pass ou billets')));
+    priced().length > 0 && h('button', { class: 'ask add', onclick: priceSheet }, icon('money'), h('span', {}, 'Pass ou billets ?'), icon('next')));
 }
 const docMenu = (d) => sheet(d.title, h('div', { class: 'menu' }, h('button', { class: 'danger', onclick: async () => {
   if (!confirm(`Supprimer « ${d.title} » ?`)) return;
@@ -1594,7 +1639,7 @@ function stepForm() {
     const f = Object.fromEntries(new FormData(e.target)), at = (t) => `${f.day}T${t}`;
     // Fuseau : celui de l'endroit où l'on se trouve à ce moment du voyage.
     const zone = (t) => items().filter((i) => i.stop && i.type !== 'hotel' && i.stop.slice(0, 16) <= at(t)).sort((a, b) => new Date(a.stop) - new Date(b.stop)).at(-1)?.stop.slice(16) || items()[0]?.start?.slice(16) || '+01:00';
-    const item = { id: `x${Date.now().toString(36)}`, custom: true, type: 'plan', day: f.day, title: f.title.trim(), info: f.info.trim() ? f.info.trim().split('\n') : [] };
+    const item = { id: `x${Date.now().toString(36)}`, by: me.who, custom: true, type: 'plan', day: f.day, title: f.title.trim(), info: f.info.trim() ? f.info.trim().split('\n') : [] };
     if (f.address.trim()) { item.address = f.address.trim(); item.info.unshift(item.address); }
     if (f.time) item.start = at(f.time) + zone(f.time);
     if (f.time && f.end > f.time) item.stop = at(f.end) + zone(f.time);
@@ -1664,55 +1709,55 @@ const mapPoints = () => {
   const first = legs[0]?.path[0], last = legs.at(-1)?.path.at(-1);
   return [...legs.flatMap((i) => i.path).filter((p) => p !== first && p !== last), ...Object.values(me.geo || {}).filter((g) => g.lat).map((g) => [g.lat, g.lon])];
 };
+// « ⋯ » : ce qui concerne ce voyage. Ce qui concerne la personne est à l'accueil.
 async function menu() {
-  if (me.guest) return sheet(me.name, h('p', { class: 'said' }, `Pour ajouter tes trajets, demande un code à ${NAMES[PAIR[0]]}.`), h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: unlockForm }, 'Entrer mon code')), h('div', { class: 'menu' }, h('button', { onclick: logout }, 'Se déconnecter')));
-  const note = h('small', {}, { on: 'Activées', ask: 'Activer', install: 'Activer', denied: 'Bloquées', none: 'Indisponibles' }[pushState()]);
-  const mapNote = h('small', {}, '');
-  const left = await carte.missing(mapPoints()).catch(() => 1);
-  mapNote.textContent = left ? 'Télécharger' : '✓';
+  if (home) return account();
+  const mapNote = h('small', {}, ''), trains = me.trip?.items.some((i) => i.type === 'train');
+  mapNote.textContent = (await carte.missing(mapPoints()).catch(() => 1)) ? 'Télécharger' : '✓';
   const checks = (me.trip?.checklist || []).map((t, n) => {
     const box = h('input', { type: 'checkbox', onchange: (e) => store(`tp-check-${me.who}-${n}`, e.target.checked ? '1' : '') });
     box.checked = store(`tp-check-${me.who}-${n}`) === '1';
     return h('label', { class: 'check' }, box, t);
   });
-  sheet(me.name, h('div', { class: 'menu' },
-    h('button', { onclick: () => { if (pushState() === 'on') register(true).catch((e) => alert(e.message)); else enablePush().then(() => { note.textContent = pushState() === 'on' ? 'Activées' : 'Activer'; }); } }, 'Notifications', note),
+  sheet(tripName(me.trips?.find((x) => x.id === tid) || { id: tid }), h('div', { class: 'menu' },
+    !me.guest && act('person', me.viewer ? 'Personnes' : 'Nom, personnes et droits', { onclick: () => manage(tid) }),
+    trains && !me.viewer && act('money', 'Pass ou billets', { onclick: priceSheet }),
+    trains && act('leaf', 'CO₂ du voyage', { onclick: carbonSheet }),
+    checks.length > 0 && act('ok', 'À prendre', { onclick: () => sheet('À prendre', h('div', { class: 'menu' }, checks)) }),
     h('button', { onclick: async (e) => {
       const b = e.currentTarget; b.disabled = true;
       try { await carte.download(mapPoints(), (n, all) => { mapNote.textContent = `${n}/${all}`; }); mapNote.textContent = '✓'; } catch (err) { mapNote.textContent = err.message; }
       b.disabled = false;
-    } }, 'Carte hors ligne', mapNote),
-    checks.length > 0 && h('button', { onclick: () => sheet('À prendre', h('div', { class: 'menu' }, checks)) }, 'À prendre'),
-    !home && me.trip?.items.some((i) => i.type === 'train') && h('button', { onclick: priceSheet }, 'Pass ou billets'),
-    !home && me.trip?.items.some((i) => i.type === 'train') && h('button', { onclick: carbonSheet }, 'CO₂ du voyage'),
-    !home && !me.viewer && tid !== 'main' && h('button', { onclick: tripForm }, 'Nom et partage du voyage'),
-    h('button', { onclick: settings }, 'Réglages')));
+    } }, icon('map'), h('span', {}, 'Carte hors ligne'), mapNote),
+    me.guest && act('person', 'Mon compte', { onclick: account })));
 }
 function passSetting() {
-  if (store('tp-pass') === 'raccourci') { store('tp-pass', 'store'); return settings(); }
+  if (store('tp-pass') === 'raccourci') { store('tp-pass', 'store'); return account(); }
   const done = (v) => () => { store('tp-pass', v); back(); render(); };
   sheet('Ouvrir Interrail directement', h('ol', { class: 'steps' }, h('li', {}, 'Touche « Créer le raccourci ».'), h('li', {}, 'Cherche l’action « Ouvrir l’app » et choisis Rail Planner.'), h('li', {}, 'Renomme le raccourci : Interrail.'), h('li', {}, 'Reviens ici et touche « C’est fait ».')),
     h('div', { class: 'acts' }, h('a', { class: 'btn line', href: 'shortcuts://create-shortcut' }, 'Créer le raccourci'), h('button', { class: 'primary', onclick: done('raccourci') }, 'C’est fait')),
     h('div', { class: 'menu' }, h('a', { href: 'https://apps.apple.com/app/id579547877', target: '_blank', rel: 'noopener noreferrer', onclick: done('store') }, h('span', {}, 'Passer par l’App Store'), icon('out'))));
 }
-async function settings() {
-  const rtt = h('small', {}, '…');
-  sheet('Réglages', h('div', { class: 'menu' },
-    h('button', { onclick: (e) => { store('tp-plans', apple() ? 'google' : 'apple'); e.currentTarget.querySelector('small').textContent = apple() ? 'Plans' : 'Google Maps'; } }, 'Ouvrir les adresses avec', h('small', {}, apple() ? 'Plans' : 'Google Maps')),
-    /iPhone|iPad|Mac/.test(navigator.userAgent) && h('button', { onclick: passSetting }, 'Ouvrir Interrail par', h('small', {}, store('tp-pass') === 'raccourci' ? 'Raccourci' : 'App Store')),
-    PAIR.includes(me.who) && h('button', { onclick: rttForm }, 'Realtime Trains', rtt),
-    tid === 'main' && !me.viewer && h('button', { onclick: pickZip }, 'Importer un zip'),
-    PAIR.includes(me.who) && h('button', { onclick: people }, 'Personnes', h('small', {}, String(Object.keys(NAMES).length))),
-    h('button', { onclick: () => newLink(me.who) }, 'Nouveau code pour moi'),
-    h('button', { onclick: quotaSheet }, 'Limites', h('small', {}, full().length ? 'Presque atteintes' : '✓')),
-    h('button', { onclick: logout }, 'Se déconnecter'),
-    !me.viewer && tid === 'main' && h('button', { class: 'danger', onclick: wipe }, 'Supprimer le voyage')));
-  if (PAIR.includes(me.who)) try { const { ok, set } = await api('rtt'); rtt.textContent = !set ? 'Sans clé' : ok ? '✓' : ok === false ? 'Clé refusée' : 'Sans réponse'; } catch (e) { rtt.textContent = e.message; }
+async function account() {
+  const boss = PAIR.includes(me.who), rtt = h('small', {}, '…'), note = h('small', {}, { on: 'Activées', ask: 'Activer', install: 'Activer', denied: 'Bloquées', none: 'Indisponibles' }[pushState()]), out = h('button', { class: 'danger', onclick: logout }, 'Se déconnecter');
+  if (me.guest) return sheet(me.name, h('p', { class: 'said' }, `Pour ajouter tes trajets, demande un code à ${NAMES[PAIR[0]]}.`), h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: unlockForm }, 'Entrer mon code')), h('div', { class: 'menu' }, out));
+  sheet(me.name, h('div', { class: 'menu' },
+    h('button', { onclick: () => { if (pushState() === 'on') register(true).catch((e) => alert(e.message)); else enablePush().then(() => { note.textContent = pushState() === 'on' ? 'Activées' : 'Activer'; }); } }, h('span', {}, 'Notifications'), note),
+    h('button', { onclick: (e) => { store('tp-plans', apple() ? 'google' : 'apple'); e.currentTarget.querySelector('small').textContent = apple() ? 'Plans' : 'Google Maps'; } }, h('span', {}, 'Ouvrir les adresses avec'), h('small', {}, apple() ? 'Plans' : 'Google Maps')),
+    /iPhone|iPad|Mac/.test(navigator.userAgent) && h('button', { onclick: passSetting }, h('span', {}, 'Ouvrir Interrail par'), h('small', {}, store('tp-pass') === 'raccourci' ? 'Raccourci' : 'App Store')),
+    h('button', { onclick: () => newLink(me.who) }, h('span', {}, 'Changer mon code'), icon('next'))),
+  boss && h('h3', { class: 'group' }, 'Administration'), boss && h('div', { class: 'menu' },
+    act('person', 'Personnes et invitations', { onclick: people }),
+    h('button', { onclick: rttForm }, icon('key'), h('span', {}, 'Realtime Trains'), rtt),
+    h('button', { onclick: quotaSheet }, icon('speed'), h('span', {}, 'Limites des services'), h('small', {}, full().length ? 'Presque atteintes' : '✓')),
+    act('plus', 'Importer un zip', { onclick: async () => { if (tid !== 'main') { back(); await openTrip('main'); } pickZip(); } })),
+  h('div', { class: 'menu' }, out));
+  if (boss) try { const { ok, set } = await api('rtt', {}, 'main'); rtt.textContent = !set ? 'Sans clé' : ok ? '✓' : ok === false ? 'Clé refusée' : 'Sans réponse'; } catch (e) { rtt.textContent = e.message; }
 }
 function rttForm() {
   sheet('Realtime Trains', h('form', { onsubmit: async (e) => {
     e.preventDefault();
-    try { const r = await post('rtt', { token: e.target.token.value }); if (r.ok === false) alert('Clé refusée par Realtime Trains.'); settings(); } catch (err) { alert(err.message); }
+    try { const r = await post('rtt', { token: e.target.token.value }); if (r.ok === false) alert('Clé refusée par Realtime Trains.'); account(); } catch (err) { alert(err.message); }
   } }, h('label', { for: 'r1' }, 'Nouvelle clé'), h('input', { id: 'r1', name: 'token', type: 'password', autocomplete: 'off', required: true }), h('button', { class: 'primary' }, 'Enregistrer')));
 }
 // ---- personnes : ajouter, donner un code, retirer
@@ -1781,8 +1826,9 @@ function mapData() {
   return { lines, calls, stops: all, me: pos, train: on && trainAt(on), focus: all };
 }
 async function viewMap(move) {
-  $('#maptrains').hidden = home || !riding();
+  chips();
   $('#mapview').style.setProperty('--head', `${$('header').offsetHeight}px`);
+  $('#mapview').style.setProperty('--card', `${$('#mapcard').offsetHeight}px`);
   carte.mount($('#map'), true);
   const view = mapData(), v = top && gateView(top);
   if (v && v.s !== 'here') view.lines = [...view.lines, ...gateLines(v)];
@@ -1805,10 +1851,11 @@ function render() {
   const list = days();
   if (!list.includes(day)) day = list.length ? current() : null;
   const plain = /^(docs|go|costs)$/.test(tab);
-  $('#days').hidden = !list.length || plain ; $('#cal').hidden = home || !list.length || plain;
-  $('#home').replaceChildren(icon(tab === 'go' ? 'prev' : 'home')); $('#home').setAttribute('aria-label', tab === 'go' ? 'Retour' : 'Mes voyages');
-  const long = (d) => new Intl.DateTimeFormat('fr-CH', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${d}T12:00Z`));
-  $('#hello').replaceChildren(plain ? (tab === 'go' ? 'Trajets' : 'Portefeuille') : day ? long(day) : me.title || 'Voyage');
+  $('#days').hidden = !list.length || plain;
+  bar({ add: tab === 'day' ? !me.viewer || me.adds : /^(docs|costs)$/.test(tab) && !me.viewer, cal: list.length > 0 && !plain, more: !plain });
+  $('#home').replaceChildren(icon('prev')); $('#home').setAttribute('aria-label', tab === 'go' ? 'Retour' : 'Mes voyages');
+  const t0 = today(), long = (d) => new Intl.DateTimeFormat('fr-CH', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${d}T12:00Z`));
+  $('#hello').replaceChildren(plain ? (tab === 'go' ? 'Trajets' : 'Portefeuille') : day ? (day === t0 ? 'Aujourd’hui' : new Intl.DateTimeFormat('fr-CH', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${day}T12:00Z`))) : me.title || 'Voyage');
   const next = nextItem(), today_ = day ? onDay(day) : [];
   // L'étape du moment : la prochaine si elle est pour aujourd'hui ou dans moins de 8 h, sinon l'hôtel de ce soir.
   const t_ = today(), bed = onDay(t_).find((i) => i.type === 'hotel');
@@ -1834,9 +1881,14 @@ let came = 'map', pocket = 'docs';
 const go = (t) => { if (document.activeElement?.id === 'when') document.activeElement.blur(); if (t === 'go' && tab !== 'go') came = home ? 'day' : tab; if (/^(docs|costs)$/.test(t)) pocket = t; tab = t; home = false; render(); };
 $('#mapfind').prepend(icon('find')); $('#mapfind').onclick = () => go('go');
 const riding = () => items().find((i) => aboardOf(i) && rideOf(i));
-$('#maptrains').prepend(icon('train')); $('#maptrains').onclick = () => { const i = riding(); if (i) cockpit(i, 'trains'); };
+// Raccourcis de la carte : ce qu'on cherche le plus souvent d'ici.
+function chips() {
+  const ride = riding(), to = (p) => { search.from = null; search.to = p; search.when = ''; go('go'); find(); }, chip = (pic, label, onclick) => h('button', { onclick }, icon(pic), label);
+  const bed = [...onDay(today())].find((i) => i.type === 'hotel'), b = bed && target(bed), n = nextItem(), g = n?.type === 'train' && Date.now() < startOf(n) && n.path && { name: n.from, lat: n.path[0][0], lon: n.path[0][1] };
+  $('#mapchips').replaceChildren(...[ride && chip('train', 'Trains autour', () => cockpit(ride, 'trains')), chip('board', 'Départs ici', () => { search.to = null; search.list = null; search.error = ''; go('go'); }), g && chip('train', short(g.name), () => to(g)), b?.p && chip('hotel', 'Hôtel', () => to({ name: b.name, lat: b.p[0], lon: b.p[1] }))].filter(Boolean));
+}
 $('#home').onclick = () => { if (tab === 'go' && !home) return go(came); home = true; render(); scrollTo(0, 0); };
-$('#menu').append(icon('more')); $('#cal').append(icon('day')); $('#cal').onclick = () => me?.trip && calendar(); $('#mapme').append(icon('me')); $('#mapfit').append(icon('route'));
+$('#add').append(icon('plus')); $('#add').onclick = addSheet; $('#cal').append(icon('day')); $('#cal').onclick = () => me?.trip && calendar(); $('#mapme').append(icon('me')); $('#mapfit').append(icon('route'));
 // Glisser à gauche ou à droite change de jour.
 let from = null;
 main.addEventListener('touchstart', (e) => { from = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
@@ -1893,6 +1945,7 @@ function use(data) {
   for (const b of document.querySelectorAll('nav button')) b.hidden = !!me.viewer && b.dataset.tab === 'docs';
   if (tab === 'costs' && !shared()) tab = pocket = 'docs';
   if (me.viewer && /docs|costs/.test(tab)) tab = 'day';
+  if (tid === 'main' && me.viewer && /^(day|map)$/.test(tab) && !me.trips?.some((x) => x.id === 'main')) home = true;
   render();
 }
 async function load() {

@@ -391,10 +391,10 @@ test('plan de gare : une position se pose au bon endroit, distances et angles co
 // ================================================= acheter, repères
 import { fare, readBritish, readSwiss, readFrench, sourceOf } from '../src/fares.js';
 import { spotNotes } from '../src/notify.js';
-test('acheter : un vendeur par suite de trains, la Suisse aux CFF, la Grande-Bretagne chez ScotRail, jamais de lien douteux', () => {
+test('acheter : un vendeur par suite de trains, la Suisse aux CFF, la Grande-Bretagne sur la page de tarifs du trajet, jamais de lien douteux', () => {
   const T = (o) => ({ mode: 'train', from: 'A', to: 'B', start: '2027-01-05T10:02+01:00', ...o });
   const b = calc.toBuy([T({ operator: 'SBB', uic: '8501120', uicTo: '8507000', to: 'Bern' }), { mode: 'walk' }, { mode: 'metro', operator: 'M1' }, T({ operator: 'BLS', uic: '8507000', uicTo: '8503000', to: 'Zürich HB' }), T({ operator: 'SNCF VOYAGEURS', line: 'TGV Lyria 9765', to: 'Paris' }), T({ operator: 'Avanti West Coast', crs: 'EUS', crsTo: 'GLC' }), T({ operator: 'LNER', crs: 'GLC', crsTo: 'EDB' }), T({ operator: 'Caledonian Sleeper', crs: 'EUS', crsTo: 'FTW' }), T({ operator: 'Inconnu', url: 'javascript:alert(1)' }), T({ operator: 'Petit train', url: 'https://petit.example' })]);
-  assert.deepEqual(b.map((x) => x.shop?.name || null), ['CFF', 'TGV Lyria', 'ScotRail', 'Caledonian Sleeper', null, 'Petit train']);
+  assert.deepEqual(b.map((x) => x.shop?.name || null), ['CFF', 'TGV Lyria', 'BR Fares', 'Caledonian Sleeper', null, 'Petit train']);
   assert.equal(b[0].to, 'Zürich HB'); const u = new URL(b[0].shop.url); assert.deepEqual(JSON.parse(u.searchParams.get('stops')).map((x) => x.value), ['8501120', '8503000']); assert.equal(u.searchParams.get('time'), '"10:02"'); assert.deepEqual(calc.toBuy(undefined), []);
 });
 const north = { line: Array.from({ length: 21 }, (_, n) => [50 + (n * 100) / 20 / 111.195, 6]) };
@@ -445,7 +445,7 @@ test('réservations : ČD par train, DB pour tout le trajet, rien hors des grand
 test('prix : lecture des sources, billets d’une autre compagnie écartés, réponse gardée, budget respecté', async () => {
   const t = 'STANDARD · RETURNS · Valid via any permitted route\n   Public: adult £9.00\nSTANDARD · SINGLES · Rouge services only · fares priced by ROUGE\n   Public: adult £20.00, child £10\nSTANDARD · SINGLES · Valid only via York — tickets\n   Public: adult £1,040.80, child £2\nFIRST CLASS · SINGLES · Valid via any permitted route\n   Public: adult £80.00\nPlusBus · X\n   Public: adult £2.00';
   assert.deepEqual([readBritish(t, 'Bleu Rail').second, readBritish(t, 'Rouge').second, readBritish(t, '').first], [[1040.8, 1040.8], [20, 1040.8], [80, 80]]);
-  assert.equal(readSwiss({ code: 404 }), null); assert.deepEqual(readSwiss({ currency: 'CHF', fares: { '2nd': { full: 10, halfFare: 5 } } }).half.second, [5, 5]);
+  assert.equal(readBritish(t, 'Rouge').back, 9); assert.equal(readSwiss({ code: 404 }), null); assert.deepEqual(readSwiss({ currency: 'CHF', fares: { '2nd': { full: 10, halfFare: 5 } } }).half.second, [5, 5]);
   assert.equal(readFrench([{ transporteur: 'OUIGO', classe: '2', profil_tarifaire: 'Tarif Normal', prix_minimum: 5, prix_maximum: 9 }], 'autre').second, null);
   assert.equal(sourceOf({ op: 'Eurostar', crs: 'AAA', crsTo: 'BBB' }), null); assert.equal(sourceOf({ op: 'SNCF', line: 'TER 1' }), null);
   const old = globalThis.fetch, m = new Map(); let calls = 0, open = true;

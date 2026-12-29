@@ -35,6 +35,7 @@ The screenshots show a made-up trip.
 - **Seat reservations** with a reminder to cancel a backup seat bought from Czech Railways.
 - **Pass or tickets**: compares an Interrail Global Pass (including reservation fees) with ordinary tickets, in both classes, for the whole trip. It says when a price is missing and what it would have to be for the pass to win.
 - **Bikes**, assembled or in a bag: what each operator allows, shown on every search result.
+- **People and access**: invite someone to a trip and choose what they can do: view, or add their own steps. Tickets, codes and expenses stay with the organisers.
 - **CO₂** of the trip compared with flying, weather, calendar, offline map.
 
 ## Coverage

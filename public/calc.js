@@ -1,4 +1,4 @@
-/* v4.1 */
+/* v5.0 */
 // Calculs du carnet, sans page ni réseau : les mêmes fonctions sont vérifiées par tools/tests-voyage.
 export const MIN = 60000;
 export const hm = (s) => s?.slice(11, 16);
@@ -307,9 +307,9 @@ const SHOPS = [
 ];
 export function shopOf(l) {
   const name = `${l.operator || ''} ${l.line || ''}`, known = SHOPS.find(([re]) => re.test(name));
-  // Un train intérieur suit le pays, pas le nom : les CFF vendent toute la Suisse, ScotRail toute la Grande-Bretagne.
+  // Un train intérieur suit le pays, pas le nom : les CFF vendent toute la Suisse, BR Fares toute la Grande-Bretagne, page du trajet ouverte.
   if (l.uic && l.uicTo) return { name: 'CFF', url: `https://www.sbb.ch/fr?stops=${encodeURIComponent(JSON.stringify([{ value: l.uic, type: 'ID', label: l.from }, { value: l.uicTo, type: 'ID', label: l.to }]))}&date=${encodeURIComponent(`"${l.start.slice(0, 10)}"`)}&time=${encodeURIComponent(`"${l.start.slice(11, 16)}"`)}`, note: 'Regarde les billets dégriffés' };
-  if (l.crs && l.crsTo && l.mode === 'train' && !/caledonian/i.test(name)) return { name: 'ScotRail', url: 'https://www.scotrail.co.uk/', note: 'Toute la Grande-Bretagne, billets fractionnés compris' };
+  if (l.crs && l.crsTo && l.mode === 'train' && !/caledonian/i.test(name)) return { name: 'BR Fares', url: `https://www.brfares.com/!fares?orig=${l.crs}&dest=${l.crsTo}`, note: 'Prix officiel, sans frais' };
   if (known) return { name: known[1], url: known[2], note: '' };
   return /^https?:\/\/[\w.-]+/.test(l.url || '') ? { name: l.operator || 'Site de la compagnie', url: l.url, note: '' } : null;
 }

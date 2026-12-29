@@ -5,3 +5,5 @@ dist/
 *.pdf
 *.zip
 undefined/
+*.orig
+*.rej
