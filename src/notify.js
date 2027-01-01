@@ -5,7 +5,7 @@ import { liveFor, formations, british, britishLeg } from './live.js';
 import { places, sameTrain, legsLive, trackOf, transfer, leaveBy } from './routes.js';
 import { weather, skyAt } from './weather.js';
 import { fastOf, eurostar } from './highspeed.js';
-import { spot, passPlan, resState, legLate, gates, hm, rideText, city, zoneGap, chf, spotsAlong } from '../public/calc.js';
+import { spot, passPlan, resState, legLate, gates, hm, rideText, city, zoneGap, chf, spotsAlong, follows } from '../public/calc.js';
 import { carbon } from '../public/carbone.js';
 import { send } from './push.js';
 import { spend } from './budget.js';
@@ -39,7 +39,7 @@ export async function getLive(env, item, maxAge = 90000, who = 'owner') {
   const lost = data.error || data.unknown || data.nokey || data.none;
   if (!data.early && (lost || (!data.enroute && !data.platform && wait < 45 * MIN)) && Date.now() < +new Date(item.stop)) {
     const rides = item.legs?.filter((l) => l.mode !== 'walk' && Math.abs(new Date(l.start) - Date.now()) < 180 * MIN).length || 1;
-    if (await spend(env, who, 'eu', Math.min(rides, 6))) try { const other = item.legs?.filter((l) => l.mode !== 'walk').length > 1 ? await legsLive(item) : await sameTrain(item); if (other) data = lost ? { ...other, backup: true } : { ...data, platform: data.platform || other.platform, arrPlatform: data.arrPlatform || other.arrPlatform }; }
+    if (await spend(env, who, 'eu', Math.min(rides, 6))) try { const other = item.legs?.filter((l) => l.mode !== 'walk').length > 1 ? await legsLive(item) : await sameTrain(item); if (other) data = lost ? { ...other, backup: true } : { ...data, platform: data.platform || other.platform, arrPlatform: data.arrPlatform || other.arrPlatform, ...(other.db ? { db: true } : {}) }; }
     catch (e) { console.error('secours', item.id, e.message); }
   }
   if (data.enroute && old) data = { ...old.data, error: undefined, unknown: undefined, ...data };
@@ -56,7 +56,7 @@ export async function getLive(env, item, maxAge = 90000, who = 'owner') {
 export function resNotes(item, live, now) {
   const out = [];
   for (const r of item.res || []) {
-    if (r.off || !r.start) continue;
+    if (r.off || !r.start || r.free === false) continue;
     const s = resState(item, r, live, now), until = clock(r.start, -15), left = s.limit - now, name = r.train || 'train réservé';
     if (left < 2 * MIN || left > 6 * 3600e3) continue;
     const say = (k, title, body) => out.push({ key: `${item.id}:res:${r.id}:${k}`, title, body });
@@ -338,7 +338,7 @@ async function pass(env, t, trip, subs, now, who = 'owner') {
     const before = await getKv(env, `note:${item.key || item.id}`);
     const real = list.filter((i) => i.type === 'train' ? i.stop : i.type !== 'note'), at = real.indexOf(item), next = real[at + 1], prev = real.slice(0, Math.max(at, 0)).filter((i) => i.type === 'train').at(-1);
     const seen = async (i) => (i?.type === 'train' ? (await getJson(env, `live:${i.key || i.id}`))?.data : null);
-    const direct = (a, b) => a?.type === 'train' && b?.type === 'train' && real.indexOf(b) === real.indexOf(a) + 1 && new Date(b.start) - new Date(a.stop) < 90 * MIN;
+    const direct = (a, b) => follows(a, b) && real.indexOf(b) === real.indexOf(a) + 1;
     const { out, state } = plan(item, next, live, JSON.parse(before || 'null'), now, { prev, prevLive: await seen(prev), nextLive: await seen(next), direct: direct(prev, item), directNext: direct(item, next), leave: !!bases[item.id]?.go });
     if (item.type === 'train' && item.stop && now >= start) {
       const tracks = (await getJson(env, kk(t, 'tracks'))) || {};

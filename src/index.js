@@ -5,15 +5,16 @@
 
 import { cookie, setCookie, ipKey, hit, sha256, safeEqual } from './auth.js';
 import { baseHeaders, page, esc } from './pages.js';
+import { gates, unique } from '../public/calc.js';
 import { PEOPLE, VIEWERS, schema, loadPeople, addMember, removeMember, mailTaken, getKv, setKv, getJson, hashCode, findPerson, newAccess, openSession, readWho, closeSession, putFile, getFile, wipe, TRIP, kk, known, nameOf, getTrip, roleOf, listTrips, ownerOf, membersOf, saveMembers, LEVELS, sessionsOf, dropSessions, tokenId, swedishReady, forgetSwedish } from './store.js';
 import { formations, rttOk, nreOk, boardFor, stopsFor, officialAt } from './live.js';
 import { direct, hasDirect, swedishOk } from './pays.js';
+import { germanKey, germanOk } from './allemagne.js';
 import { getLive, rameOf } from './notify.js';
 import { wind, around } from './clock.js';
-import { gates } from '../public/calc.js';
 import { metro, inLondon } from './metro.js';
 import { fare } from './fares.js';
-import { places, stopNear, STATION, routes, walk, shape, nearby, leaveBy, trainInfo, COORD } from './routes.js';
+import { places, stopNear, STATION, routes, walk, transfer, shape, nearby, leaveBy, trainInfo, comingTrain, runTrain, COORD, retrace } from './routes.js';
 import { listCosts, saveCost, rates, lastRates } from './costs.js';
 import { skyAt } from './weather.js';
 import { setSite } from './config.js';
@@ -24,7 +25,7 @@ const COOKIE = 'tp_s';
 const DAYS = 45;
 const MAX_UPLOAD = 25 * 1024 * 1024;
 const TYPES = /^(application\/pdf|image\/(png|jpeg|webp))$/;
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tiles.openfreemap.org https://fr.wikipedia.org https://en.wikipedia.org; worker-src 'self' blob:; manifest-src 'self'; frame-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://nominatim.openstreetmap.org https://tiles.openfreemap.org https://fr.wikipedia.org https://en.wikipedia.org; worker-src 'self' blob:; manifest-src 'self'; frame-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 const H = (extra = {}) => baseHeaders({ 'X-App': '1', 'Permissions-Policy': 'geolocation=(self), camera=(), microphone=()', ...extra });
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: H({ 'Content-Type': 'application/json; charset=utf-8' }) });
@@ -146,7 +147,7 @@ export async function handle(request, env, ctx) {
   }
 
   // ---- droits. Outils : toute personne connectée. Lecture : rôle sur ce voyage. Le reste : propriétaire.
-  const TOOLS = /^(places|routes|wagons|way|shape|near|metro|trains|train|sky|quota|fare)$/, READ = /^(me|(live|board|stops|rame)\/[\w-]{1,60})$/, SELF = /^(push|sessions|sessions\/[a-f0-9]{16}|trips|trips\/[a-z0-9]+(\/leave)?|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|nre|se|wipe)$/;
+  const TOOLS = /^(places|routes|wagons|way|shape|near|metro|trains|train|sky|quota|fare)$/, READ = /^(me|(live|board|stops|rame|coming|run)\/[\w-]{1,60})$/, SELF = /^(push|sessions|sessions\/[a-f0-9]{16}|trips|trips\/[a-z0-9]+(\/leave)?|access|people|file\/.+)$/, MAIN = /^(costs|costs\/.*|fx|rtt|nre|se|de|wipe)$/;
   const t = url.searchParams.get('t') || 'main';
   if (!TRIP.test(t)) return fail('Introuvable', 404);
   const role = await roleOf(env, t, who, full);
@@ -169,6 +170,7 @@ export async function handle(request, env, ctx) {
     const files = own.flatMap((d) => JSON.parse(d.files).map((f, n) => docUrl(d, f, n)));
     if (lost) return json({ ...common, viewer: true, trip: null, docs: [], files, costs: [], fx: {} });
     const trip = await getJson(env, kk(t, 'trip'));
+    if (trip) trip.items = unique(trip.items);
     if (role !== 'edit') {
       // Ses propres étapes en entier ; des autres, ce qui se partage : ni codes, ni places, ni notes.
       const items = (trip?.items || []).map((i) => (role === 'add' && i.by === who ? i : open_(i)));
@@ -208,6 +210,26 @@ export async function handle(request, env, ctx) {
     const item = (await getTrip(env, t))?.items.find((i) => i.id === cm_[1]);
     if (!item) return fail('Introuvable', 404);
     try { return json(await rameOf(env, item, who)); } catch (e) { console.error('rame', e.message); return fail('Composition indisponible', 502); }
+  }
+
+  const co = path.match(/^\/api\/coming\/([\w-]{1,60})$/);
+  if (co && method === 'GET') {
+    const item = (await getTrip(env, t))?.items.find((i) => i.id === co[1]);
+    if (!item || item.type !== 'train') return fail('Introuvable', 404);
+    const wait = Date.parse(item.start) - Date.now();
+    if (wait > 12 * 3600e3 || wait < -30 * 60e3) return json({ train: null });
+    if (!(await hit(env, `app:vient:${who}`, 90, 3600))) return fail('Réessaie plus tard', 429);
+    if (!(await spend(env, who, 'eu', 1))) return fail(FULL, 429);
+    try { return json({ train: await comingTrain(item) }); } catch (e) { console.error('vient', e.message); return fail('Position du train indisponible', 502); }
+  }
+
+  const ru = path.match(/^\/api\/run\/([\w-]{1,60})$/);
+  if (ru && method === 'GET') {
+    const item = (await getTrip(env, t))?.items.find((i) => i.id === ru[1]);
+    if (!item || item.type !== 'train') return fail('Introuvable', 404);
+    if (!(await hit(env, `app:parcours:${who}`, 60, 3600))) return fail('Réessaie plus tard', 429);
+    if (!(await spend(env, who, 'eu', 1))) return fail(FULL, 429);
+    try { return json({ run: await runTrain(item) }); } catch (e) { console.error('parcours', e.message); return fail('Parcours indisponible', 502); }
   }
 
   const bm = path.match(/^\/api\/(board|stops)\/([\w-]{1,60})$/);
@@ -288,10 +310,10 @@ export async function handle(request, env, ctx) {
         }
       } catch (e) { console.error('contrôle', k, e.message); }
     }));
-    // Finlande, Norvège, Belgique : quai et retard à la source nationale, pour les six premiers trains des trois prochaines heures.
+    // Finlande, Norvège, Belgique, Suède, Allemagne : quai et retard à la source nationale, pour les six premiers trains des trois prochaines heures.
     await swedishReady(env);
     const soon = [...new Map(list.flatMap((i) => i.legs).filter((l) => hasDirect(l) && new Date(l.start) - Date.now() < 3 * 3600e3).map((l) => [`${l.operator}${l.line}${l.start}${l.to}`, l])).values()].slice(0, 6);
-    if (soon.length && (await spend(env, who, 'eu', soon.length))) await Promise.all(soon.map(async (l) => { const d = await direct(l); if (d) for (const x of list.flatMap((i) => i.legs)) if (x.start === l.start && x.line === l.line && x.operator === l.operator && x.to === l.to) Object.assign(x, { platform: d.platform || x.platform, arrPlatform: d.arrPlatform || x.arrPlatform, depDelay: d.dep ?? x.depDelay, arrDelay: d.arr ?? x.arrDelay, cancelled: d.cancelled, checked: true }); }));
+    if (soon.length && (await spend(env, who, 'eu', soon.length))) await Promise.all(soon.map(async (l) => { const d = await direct(l); if (d) for (const x of list.flatMap((i) => i.legs)) if (x.start === l.start && x.line === l.line && x.operator === l.operator && x.to === l.to) Object.assign(x, { platform: d.platform || x.platform, arrPlatform: d.arrPlatform || x.arrPlatform, depDelay: d.dep ?? x.depDelay, arrDelay: d.arr ?? x.arrDelay, cancelled: d.cancelled, checked: true, ...(d.db ? { db: true } : {}) }); }));
     return json(list);
   }
 
@@ -333,12 +355,26 @@ export async function handle(request, env, ctx) {
     if (!(await spend(env, who, 'eu', 2))) return fail(FULL, 429);
     try { return json(await shape(legs)); } catch (e) { console.error('tracé', e.message); return fail('Tracé indisponible', 502); }
   }
+  if (path === '/api/retrace' && method === 'POST') {
+    const { id, at } = await request.json().catch(() => ({}));
+    if (!COORD.test(String(at))) return fail('Position invalide');
+    const item = (await getTrip(env, t))?.items.find((i) => i.id === id && i.type === 'train'), all = await getJson(env, kk(t, 'tracks'));
+    if (!item || !all?.[id]?.line) return fail('Introuvable', 404);
+    if (!(await hit(env, `app:voie:${who}`, 12, 3600))) return fail('Réessaie plus tard', 429);
+    if (!(await spend(env, who, 'eu', 5))) return fail(FULL, 429);
+    let next = null;
+    try { next = await retrace(item, all[id], String(at).split(',').map(Number)); } catch (e) { console.error('voie', e.message); return fail('Tracé indisponible', 502); }
+    if (next) await setKv(env, kk(t, 'tracks'), JSON.stringify({ ...all, [id]: next }));
+    return json({ track: next });
+  }
   if (path === '/api/way' && method === 'GET') {
     const from = url.searchParams.get('from') || '', to = url.searchParams.get('to') || '';
     if (!COORD.test(from) || !COORD.test(to)) return fail('Trajet invalide');
     if (!(await hit(env, `app:chemins:${who}`, 90, 3600))) return fail('Trop de recherches, réessaie plus tard', 429);
     if (!(await spend(env, who, 'eu'))) return fail(FULL, 429);
-    try { return json(await walk(from, to)); } catch (e) { console.error('chemin', e.message); return fail('Tracé indisponible', 502); }
+    // « best » : le meilleur trajet du moment, métro et bus compris.
+    const p = (v) => v.split(',').map(Number);
+    try { return json(url.searchParams.get('best') ? await transfer(p(from), p(to), new Date().toISOString()) : await walk(from, to)); } catch (e) { console.error('chemin', e.message); return fail('Tracé indisponible', 502); }
   }
 
   if (path === '/api/train' && method === 'GET') {
@@ -386,7 +422,9 @@ export async function handle(request, env, ctx) {
     try { return json(await rates(env, d)); } catch (e) { console.error('cours', e.message); return fail('Cours indisponible', 502); }
   }
   if (path === '/api/costs' && method === 'POST') {
-    const error = await saveCost(env, await request.json().catch(() => ({})), who).catch((e) => { console.error('cours', e.message); return 'Cours de change indisponible, réessaie'; });
+    // 400 : refusée pour de bon, le téléphone la retire de sa file. 503 : il la renverra.
+    let error;
+    try { error = await saveCost(env, await request.json().catch(() => ({})), who); } catch (e) { console.error('cours', e.message); return fail('Cours de change indisponible, réessaie', 503); }
     return error ? fail(error) : json({ ok: true });
   }
   const cm = path.match(/^\/api\/costs\/([\w-]{1,60})$/);
@@ -462,6 +500,16 @@ export async function handle(request, env, ctx) {
     await setKv(env, 'live:se:essai', JSON.stringify({ at: Date.now(), why: test.why, data: test.rows }));
     return json({ set: true, ok: test.ok });
   }
+  if (path === '/api/de') {
+    if (method === 'POST') {
+      const b = await request.json().catch(() => ({})), key = germanKey(String(b.id || '').trim(), String(b.token || '').trim());
+      if (!key) return fail('Clé invalide');
+      await setKv(env, 'dekey', key); forgetSwedish();
+      await env.DB.prepare("DELETE FROM tp_kv WHERE k LIKE 'live:%'").run();
+    } else if (!(await hit(env, 'app:de', 20, 3600))) return fail('Réessaie plus tard', 429);
+    const key = await getKv(env, 'dekey');
+    return json(key ? { set: true, ok: await germanOk(key) } : { set: false });
+  }
   if (path === '/api/access' && method === 'POST') {
     const b = await request.json().catch(() => ({}));
     // Les deux voyageurs donnent les codes ; un invité ne peut renouveler que le sien.
@@ -522,7 +570,7 @@ export async function handle(request, env, ctx) {
 
   if (path === '/api/trip' && method === 'PUT') {
     const text = await request.text();
-    if (text.length > 300000) return fail('Trop gros', 413);
+    if (text.length > 600000) return fail('Trop gros', 413);
     let next; try { next = JSON.parse(text); } catch { return fail('JSON invalide'); }
     if (!Array.isArray(next?.items) || next.items.length > 300 || next.items.some((i) => !i || typeof i !== 'object' || !/^[\w-]{1,60}$/.test(i.id) || !/^\d{4}-\d\d-\d\d$/.test(i.day))) return fail('Itinéraire invalide');
     for (const i of next.items) delete i.key;
@@ -539,6 +587,7 @@ export async function handle(request, env, ctx) {
       const have = new Set(next.items.map((i) => i.id));
       next.items.push(...cur.items.filter((i) => i.by && i.by !== who && !have.has(i.id) && !gone.has(i.id)));
     }
+    next.items = unique(next.items);
     await setKv(env, kk(t, 'trip'), JSON.stringify(next));
     return json({ ok: true });
   }

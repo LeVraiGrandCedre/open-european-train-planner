@@ -136,7 +136,7 @@ function ukTime(s, kind) {
   return {
     time: t.scheduleAdvertised?.slice(11, 16) || null, platform: p.actual || p.forecast || p.planned || null, cancelled: !!t.isCancelled,
     delay: t.realtimeAdvertisedLateness ?? (seen && t.scheduleAdvertised ? Math.round((new Date(seen) - new Date(t.scheduleAdvertised)) / 60e3) : null),
-    cars: Number(s.locationMetadata?.numberOfVehicles) || undefined, uid: s.scheduleMetadata?.uniqueIdentity || undefined,
+    cars: Number(s.locationMetadata?.numberOfVehicles) || undefined, uid: s.scheduleMetadata?.uniqueIdentity || undefined, num: s.scheduleMetadata?.trainReportingIdentity || undefined,
   };
 }
 const place = (list) => (list || []).map((x) => x.location?.description).filter(Boolean).join(' / ');
@@ -170,15 +170,24 @@ export async function boardFor(item, ukKey, store) {
   return { station: item.from, rows: [] };
 }
 
+// Arrêts d'un train britannique, avec les motifs de retard ou de suppression (« why ») et les rames qui
+// s'accrochent ou se détachent (« join », « divide ») quand Realtime Trains les publie.
+export function ukStops(service) {
+  const why = (list) => (list || []).map((r) => String(r.longText || r.shortText || '').slice(0, 200)).filter(Boolean);
+  const all = why(service?.reasons);
+  return (service?.locations || []).map((s) => {
+    const d = ukTime(s, 'departure'), own = why(s.reasons), types = (s.associatedServices || []).filter((a) => a.associationData?.isPublic !== false).map((a) => String(a.associationData?.associationType || '').toUpperCase());
+    const join = types.some((t) => /JOIN/.test(t)), divide = types.some((t) => /DIVIDE|SPLIT/.test(t));
+    return { name: s.location?.description, ...(d.time ? d : ukTime(s, 'arrival')), ...(own.length || all.length ? { why: [...new Set([...own, ...all])] } : {}), ...(join ? { join } : {}), ...(divide ? { divide } : {}) };
+  }).filter((s) => s.time && s.name);
+}
+
 // Arrêts du train : [{ name, time, platform, delay, cancelled }]
 export async function stopsFor(item, uid, ukKey, store) {
   const l = item.live;
   if (l?.type === 'uk' && ukKey && uid) {
     const data = await (await rtt(`/rtt/service?${new URLSearchParams({ uniqueIdentity: uid })}`, ukKey, store)).json();
-    return (data.service?.locations || []).map((s) => {
-      const d = ukTime(s, 'departure');
-      return { name: s.location?.description, ...(d.time ? d : ukTime(s, 'arrival')) };
-    }).filter((s) => s.time && s.name);
+    return ukStops(data.service);
   }
   if (l?.type === 'ch') {
     if (store.take && !(await store.take('ch'))) throw new Error('budget');
@@ -229,7 +238,8 @@ export async function liveFor(item, ukKey, store) {
     const { platform, delay, cancelled } = ukTime(s, kind);
     // Le nombre de voitures est ouvert ; le détail de la rame (Know Your Train) demande un accès payant et l'accord de la compagnie.
     const uid = s.scheduleMetadata?.uniqueIdentity || null, cars = Number(s.locationMetadata?.numberOfVehicles) || undefined;
-    return { ...(enroute ? { enroute, uid, arrPlatform: platform, arrDelay: delay, cancelled } : { uid, platform, depDelay: delay, cancelled }), ...(cars ? { cars } : {}) };
+    const num = s.scheduleMetadata?.trainReportingIdentity || undefined;
+    return { ...(num ? { num } : {}), ...(enroute ? { enroute, uid, arrPlatform: platform, arrDelay: delay, cancelled } : { uid, platform, depDelay: delay, cancelled }), ...(cars ? { cars } : {}) };
   }
   return { none: true };
 }

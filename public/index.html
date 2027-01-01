@@ -11,24 +11,25 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Voyage">
 <title>Voyage</title>
-<!-- /* v5.9 */ -->
+<!-- /* v6.0 */ -->
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="stylesheet" href="/vendor/maplibre.css">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
+<div id="splash" aria-hidden="true"><div><i></i><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 10h14M12 3v7M8.5 21l1.8-4M15.5 21l-1.8-4M8.5 13.5h.01M15.5 13.5h.01"/></svg></div></div>
 <header>
-<div class="top"><button id="home" aria-label="Mes voyages"></button><h1 id="hello">Voyage</h1><p id="offline" role="status"></p><button id="add" class="dots" aria-label="Ajouter"></button><button id="cal" class="dots" aria-label="Calendrier et hôtels"></button><button id="menu" class="dots" aria-label="Plus"></button></div>
+<div class="top"><button id="home" aria-label="Mes voyages"></button><h1 id="hello">Voyage</h1><p id="offline" role="status"></p><button id="add" class="dots" aria-label="Ajouter"></button><button id="menu" class="dots" aria-label="Plus"></button></div>
 <div id="days" role="group" aria-label="Jour"></div>
 </header>
 <main id="main"></main>
-<div id="mapview" hidden><div id="map"></div><div class="mapbtns"><button id="mapme" aria-label="Ma position"></button><button id="mapfit" aria-label="Tout le trajet"></button></div><div id="mapcard"><button id="mapfind">Où veux-tu aller ?</button><div id="mapchips"></div></div></div>
+<div id="mapview" hidden><div id="map"></div><div class="mapbtns"><button id="mapme" aria-label="Ma position"></button><button id="mapfit" aria-label="Tout le trajet"></button><button id="maptrains" aria-label="Montrer les trains autour"></button></div><div id="mapcard"><button id="mapfind">Où veux-tu aller ?</button><div id="mapchips"></div></div></div>
 <nav aria-label="Navigation">
-<button data-tab="day">Voyage</button>
+<button data-tab="day">Jour</button>
+<button data-tab="cal">Programme</button>
 <button data-tab="map">Carte</button>
 <button data-tab="docs">Portefeuille</button>
-<button data-tab="bilan">Bilan</button>
 </nav>
 <dialog id="sheet"><div class="bar"><h2 id="stitle"></h2><button class="close" aria-label="Fermer"></button></div><div id="sbody"></div></dialog>
 <dialog id="viewer"><div class="bar"><h2 id="vtitle"></h2><span id="vpass"></span><button id="vzoom" aria-label="Agrandir"></button><button class="close" aria-label="Fermer"></button></div><div id="vbody"></div></dialog>

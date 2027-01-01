@@ -1,4 +1,4 @@
-/* v5.9 */
+/* v6.0 */
 // Calculs du carnet, sans page ni réseau : les mêmes fonctions sont vérifiées par tools/tests-voyage.
 // ================= RÉGLAGES de comportement. Une valeur change ici, tout le carnet et le serveur suivent.
 export const SET = {
@@ -32,7 +32,35 @@ export function zoneGap(a, b) {
   return x == null || y == null ? 0 : y - x;
 }
 
+// Une heure choisie « AAAA-MM-JJTHH:MM » est celle du lieu de départ, pas celle du téléphone : depuis la Suisse, 08:00 à Glasgow reste 08:00 à Glasgow.
+const ZONES = { 'Europe/London': ['GB', 'IE', 'PT'], 'Europe/Helsinki': ['FI', 'EE', 'LV', 'LT', 'RO', 'BG', 'GR'], 'Europe/Istanbul': ['TR'] };
+export const zoneOf = (country) => (country ? Object.keys(ZONES).find((z) => ZONES[z].includes(country)) || 'Europe/Zurich' : null);
+export function instant(wall, zone) {
+  if (!zone) return new Date(wall);
+  const want = Date.parse(`${wall.slice(0, 16)}Z`), f = new Intl.DateTimeFormat('en-GB', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const read = (t) => { const p = Object.fromEntries(f.formatToParts(t).map((x) => [x.type, x.value])); return Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}Z`); };
+  // Deux passes : la seconde tombe juste de part et d'autre d'un changement d'heure.
+  let t = want - (read(want) - want);
+  t = want - (read(t) - t);
+  return new Date(t);
+}
+
 // ---- programme
+// Jamais deux fois la même étape : ni le même identifiant (la dernière version gagne), ni le même train aux mêmes heures (la première reste).
+// Ajoutée deux fois, une étape se prenait pour sa propre correspondance.
+export function unique(items) {
+  const seen = new Set();
+  return [...new Map((items || []).map((i) => [i.id, i])).values()].filter((i) => {
+    const k = JSON.stringify([i.type, i.day, i.start, i.stop, ...(i.type === 'train' && i.from ? [i.from, i.to] : [i.title])]);
+    return !seen.has(k) && !!seen.add(k);
+  });
+}
+// Deux trains qui s'enchaînent : le second part après l'arrivée du premier, moins de 90 min plus tard.
+export function follows(a, b) {
+  if (a?.type !== 'train' || b?.type !== 'train') return false;
+  const gap = new Date(b.start) - new Date(a.stop);
+  return gap >= 0 && gap < 90 * MIN;
+}
 export const sorted = (items) => [...items].sort((a, b) => a.day.localeCompare(b.day) || (a.start ? +new Date(a.start) : Infinity) - (b.start ? +new Date(b.start) : Infinity) || 0);
 export function dayList(items) {
   const all = items.flatMap((i) => [i.day, i.type !== 'hotel' && i.start && i.stop ? i.stop.slice(0, 10) : i.day]).sort(), out = [];
@@ -114,6 +142,25 @@ export function leaveState(i, way, now, here = false) {
   if (here) return 'here';
   if (!way?.go) return 'plain';
   return now < +new Date(way.go) ? 'wait' : 'go';
+}
+
+// ---- où en est le voyageur : une seule règle pour toutes les compagnies, et l'écran suit.
+// later : plus tard. leave : bientôt, pas encore à la gare. station : à la gare. board : dans les dix dernières minutes.
+// ride : en route. swap : un changement approche ou se fait. arrive : bientôt arrivé. off : train supprimé. done : terminé.
+// km : distance à la gare de départ, null sans position fraîche. swaps : [{ arr, dep }], heures réelles.
+export const PHASE = { near: 0.4, leave: 180, station: 20, board: 10, swap: 12, arrive: 12 };
+export function phaseOf({ now, start, stop, km = null, swaps = [], off = false }) {
+  if (now >= stop) return 'done';
+  if (off) return 'off';
+  const left = (start - now) / MIN;
+  if (left > 0) {
+    if (left > PHASE.leave) return 'later';
+    const there = km == null ? left <= PHASE.station : km < PHASE.near;
+    return !there ? 'leave' : left <= PHASE.board ? 'board' : 'station';
+  }
+  const next = swaps.find((c) => Math.max(c.arr, c.dep) > now);
+  if (next && next.arr - now <= PHASE.swap * MIN) return 'swap';
+  return !next && stop - now <= PHASE.arrive * MIN ? 'arrive' : 'ride';
 }
 
 // ---- lieux
@@ -247,6 +294,15 @@ export function balance(costs, who) {
 }
 // Ce que le voyage coûte en tout et à chacun, versements exclus. Les deux parts font toujours le total.
 export const isTransfer = (c) => c.cat === 'versement' || (!c.cat && c.title === 'Remboursement');
+// Un remboursement reçu d'un commerçant est une dépense négative : le solde, les parts et les totaux suivent d'eux-mêmes.
+// Rattaché à un achat, son identifiant commence par celui de l'achat : « c12-r1 ».
+export const isRefund = (c) => !isTransfer(c) && c.amount < 0;
+export const refundsOf = (c, costs) => costs.filter((x) => isRefund(x) && x.id.startsWith(`${c.id}-r`));
+// Ce qui reste remboursable, dans la monnaie de l'achat et en francs, au cours de l'achat : tout rendre ramène exactement à zéro.
+export function refundable(c, costs, except = null) {
+  const back = refundsOf(c, costs).filter((x) => x.id !== except), left = (k) => (cents(c[k]) + back.reduce((n, x) => n + cents(x[k]), 0)) / 100;
+  return { amount: Math.max(0, left('amount')), chf: Math.max(0, left('chf')) };
+}
 export function shares(costs, who) {
   let total = 0, half = 0;
   for (const c of costs) {
@@ -255,18 +311,18 @@ export function shares(costs, who) {
     half += c.split === 'both' ? cents(c.chf) : c.split === who ? 2 * cents(c.chf) : 0;
   }
   const mine = who === 'partner' ? Math.floor(half / 2) : Math.ceil(half / 2);
-  return { total: total / 100, mine: mine / 100, other: (total - mine) / 100 };
+  return { total: total / 100 || 0, mine: mine / 100 || 0, other: (total - mine) / 100 || 0 };
 }
 // D'où sort la part de quelqu'un : la moitié du commun, plus ce qui n'est que pour lui.
 export function sharesOf(costs, who) {
   const real = costs.filter((c) => !isTransfer(c)), sum = (l) => l.reduce((n, c) => n + cents(c.chf), 0), own = real.filter((c) => c.split === who);
   const { mine } = shares(costs, who), alone = sum(own), common = sum(real.filter((c) => c.split === 'both'));
-  return { common: common / 100, half: (cents(mine) - alone) / 100, own, alone: alone / 100, mine, paid: sum(real.filter((c) => c.payer === who)) / 100, sent: sum(costs.filter((c) => isTransfer(c) && c.payer === who)) / 100, got: sum(costs.filter((c) => isTransfer(c) && c.payer !== who)) / 100 };
+  return { common: common / 100, half: (cents(mine) - alone) / 100 || 0, own, alone: alone / 100, mine, paid: sum(real.filter((c) => c.payer === who)) / 100, sent: sum(costs.filter((c) => isTransfer(c) && c.payer === who)) / 100, got: sum(costs.filter((c) => isTransfer(c) && c.payer !== who)) / 100 };
 }
 // Montant en francs quand aucun nouveau cours n'est nécessaire, sinon null. Corriger un intitulé ne change pas le cours déjà appliqué.
 export function keptChf(c, old) {
   if (c.currency === 'CHF') return c.amount;
-  if (c.chf > 0 && (c.fixed ?? true)) return cents(c.chf) / 100;
+  if (c.chf && c.chf > 0 === c.amount > 0 && (c.fixed ?? true)) return cents(c.chf) / 100;
   if (!old || old.fixed || old.currency !== c.currency || old.day !== c.day) return null;
   return old.amount === c.amount ? old.chf : cents((c.amount * old.chf) / old.amount) / 100;
 }
@@ -405,13 +461,64 @@ export function passFee(l) {
   if (f) return f[1] ? { second: f[1], first: f[2] } : null;
   return INCLUDED.test(name) || (l.crs && l.crsTo) || (l.uic && l.uicTo) ? { second: [0, 0], first: [0, 0] } : null;
 }
-// Compagnies britanniques de grande ligne qui prennent des réservations de place.
-export const reservable = (name, gb) => !!gb && /avanti|lner|north eastern|great western|\bgwr\b|crosscountry|cross country|east midlands|\bemr\b|transpennine/i.test(name);
 // Grandes lignes allemandes : la place est facultative. ČD la vend environ 3 € par train ; à la DB, un seul prix pour tout le trajet, changements compris.
 export const isGerman = (l) => /db fernverkehr|\bice\b/i.test(`${l.operator || ''} ${l.line || ''}`);
 export function seatsGermany(legs, cls = 'second') {
   const n = (legs || []).filter(isGerman).length;
   return n ? { n, cd: Math.round(n * 3.06 * 100) / 100, db: cls === 'first' ? 6.9 : 5.5 } : null;
+}
+
+// ================================================= réserver une place avec un pass
+// Une règle par compagnie, d'après Seat61 (relevé du 1er janvier 2027). need : must (obligatoire), opt (facultative), no (sans réservation).
+// price : [2e], [1re], en « cur ». Sans prix : il dépend du train. by : où réserver. null : on ne sait pas, et on le dit.
+const BY = {
+  gwr: { name: 'gwr.com', url: 'https://www.gwr.com/', steps: ['Connecte-toi (compte gratuit).', 'My account, puis My journeys.', 'Make a reservation, puis Next.', 'Choisis ton train et {cls}.', 'Note la voiture et la place.'], note: 'Le site de GWR réserve pour toutes les compagnies britanniques. Aucune carte demandée. Le guichet le fait aussi, jusqu’à 2 h avant environ.' },
+  lner: { name: 'lner.co.uk', url: 'https://www.lner.co.uk/travel-information/make-a-reservation', steps: ['Comme référence de réservation, écris Interrail.', 'Choisis ton train et {cls}.', 'Choisis ta place sur le plan.'], note: 'Possible jusqu’à 5 min avant que le train quitte sa première gare.' },
+  pass: { name: 'Interrail', url: 'https://www.interrail.com/en/book-reservations/how-do-i-book-seats', steps: ['Ouvre le service de réservation Interrail et connecte-toi.', 'Cherche ton train, avec ton pass en {cls}.', 'Paie la réservation seule, sans billet.'], note: 'Environ 2 € de frais par personne et par train. Les places pour les pass sont limitées.' },
+  db: { name: 'bahn.de', url: 'https://www.bahn.de/', steps: ['Cherche ton train.', 'Choisis la réservation de place seule, sans billet, en {cls}.'], note: 'Un seul prix pour tout le trajet, changements compris. Chez ČD (cd.cz), compte environ 3 € par train.' },
+  obb: { name: 'oebb.at', url: 'https://www.oebb.at/', steps: ['Cherche ton train.', 'Choisis la réservation de place seule, en {cls}.'] },
+  sj: { name: 'sj.se', url: 'https://www.sj.se/', steps: ['Cherche ton train.', 'Comme voyageur, choisis Interrail.', 'Prends une place en {cls}.'], note: 'Sans frais.' },
+  entur: { name: 'entur.no', url: 'https://entur.no/', steps: ['Cherche ton train.', 'Choisis Interrail, puis la place seule.'] },
+  pkp: { name: 'intercity.pl', url: 'https://www.intercity.pl/en/', steps: ['Cherche ton train.', 'Choisis Interrail et {cls}.'], note: 'Ouvert 30 jours avant le départ.' },
+  regiojet: { name: 'regiojet.com', url: 'https://regiojet.com/', steps: ['Cherche ton train.', 'Choisis le tarif Interrail.'] },
+  mav: { name: 'jegy.mav.hu', url: 'https://jegy.mav.hu/', steps: ['Cherche ton train.', 'Applique la réduction pour pass international, en {cls}.'], note: 'Sans frais.' },
+  irish: { name: 'irishrail.ie', url: 'https://www.irishrail.ie/', steps: ['Cherche ton train.', 'Réserve la place seule.'], note: 'En 2e classe seulement.' },
+  desk: { name: 'au guichet', url: null, steps: ['Demande une place au guichet d’une grande gare, avec ton pass.'], note: 'Pas de réservation en ligne.' },
+};
+const SEATS = [
+  [/eurostar/i, 'must', null, 'EUR', 'pass'], [/lyria/i, 'must', [[29, 29], [39, 39]], 'EUR', 'pass'],
+  [/caledonian|sleeper|nightjet|couchette|\bnuit\b|night riviera/i, 'must', null, 'EUR', 'pass'],
+  [/ouigo (train )?classique/i, 'must', [[5, 10], [5, 10]], 'EUR', 'pass'], [/intercit[ée]s/i, 'ask', [[10, 20], [10, 20]], 'EUR', 'pass'], [/tgv|ouigo|inoui/i, 'must', [[10, 20], [10, 20]], 'EUR', 'pass'],
+  [/\blner\b|north eastern/i, 'opt', [[0, 0], [0, 0]], 'GBP', 'lner'], [/avanti|great western|\bgwr\b|cross ?country|east midlands|\bemr\b|transpennine/i, 'opt', [[0, 0], [0, 0]], 'GBP', 'gwr'],
+  [/db fernverkehr|\bice\b/i, 'opt', [[5.5, 5.5], [6.9, 6.9]], 'EUR', 'db'], [/railjet|\brjx?\b/i, 'opt', [[3, 3], [3, 3]], 'EUR', 'obb'],
+  [/frecc/i, 'must', [[13, 13], [13, 13]], 'EUR', 'pass'], [/\bave\b/i, 'must', [[10, 10], [13, 13]], 'EUR', 'pass'],
+  [/\bx ?2000\b/i, 'must', [[7, 7], [17, 17]], 'EUR', 'sj'], [/\bvy tog|sj nord|go-ahead nord/i, 'must', [[50, 90], [50, 90]], 'NOK', 'entur'],
+  [/\beip\b/i, 'must', [[43, 43], [43, 43]], 'PLN', 'pkp'], [/pkp intercity/i, 'must', [[3, 3], [3, 3]], 'PLN', 'pkp'], [/regiojet/i, 'must', [[1.3, 2.8], [1.3, 2.8]], 'EUR', 'regiojet'],
+  [/m[áa]v\b/i, 'ask', [[0.75, 2.5], [0.75, 2.5]], 'EUR', 'mav'], [/irish rail|iarnr/i, 'opt', [[0, 2.5], [0, 2.5]], 'EUR', 'irish'], [/comboios|alfa pendular/i, 'must', [[5, 5], [5, 5]], 'EUR', 'desk'],
+  [/sbb|cff|schweizerische|\bbls\b|s[üu]dostbahn|\bsob\b|\btpf\b|\btpg\b|\bmbc\b|scotrail|northern|nederlandse|^ns\b|\bter\b|s-bahn|db regio/i, 'no'],
+];
+export function seatRule(l) {
+  const f = SEATS.find(([re]) => re.test(`${l?.operator || ''} ${l?.line || ''}`.trim())); if (!f) return null;
+  const [, need, p, cur, by] = f, euro = by === 'pass' && /eurostar/i.test(`${l.operator || ''} ${l.line || ''}`) ? passFee(l) : null;
+  return { need, price: euro ? { second: euro.second, first: euro.first } : p ? { second: p[0], first: p[1] } : null, cur, by: by ? { key: by, ...BY[by] } : null };
+}
+// « Gratuit », « 10 à 20 € ». null : le prix dépend du train.
+export function seatPrice(rule, cls = 'second') {
+  const p = rule?.price?.[cls]; if (!p) return null;
+  const n = (x) => (Number.isInteger(x) ? String(x) : x.toFixed(2).replace('.', ',')), unit = { EUR: '€', GBP: '£', NOK: 'NOK', PLN: 'PLN' }[rule.cur];
+  return p[1] === 0 ? 'Gratuit' : p[0] === 0 ? `Jusqu’à ${n(p[1])} ${unit}` : p[0] === p[1] ? `${n(p[0])} ${unit}` : `${n(p[0])} à ${n(p[1])} ${unit}`;
+}
+// Les places d'une confirmation collée : « Coach C, Seat 24 », « Voiture 11, place 47 », « Wagen 7, Platz 32 ». Une par personne, dans l'ordre.
+export function readSeats(text) {
+  const t = String(text || '').slice(0, 4000).replace(/\(s\)/gi, '').replace(/\([^)]*\)/g, ',').replace(/\s+/g, ' '), id = '([A-Z]{0,2}\\d{0,3}[A-Z]?)', sep = '\\s*(?:n[o°]\\.?|number|nr\\.?|:|-)?\\s*';
+  const coach = new RegExp(`\\b(?:coach|carriage|car|voiture|wagen|carrozza|coche|vagn)${sep}${id}(?![\\w])`, 'gi'), seat = new RegExp(`\\b(?:seats?|places?|si[eè]ges?|sitzpl[aä]tze?|platz|pl[aä]tze|posto|posti|asiento|plaza|plats)${sep}((?:[A-Z]?\\d{1,3}[A-Z]?)(?:\\s*(?:,|&|\\+|and|et|und|e|y)\\s*[A-Z]?\\d{1,3}[A-Z]?(?!\\w))*)(?!\\w)`, 'gi');
+  const all = [...[...t.matchAll(coach)].filter((m) => m[1]).map((m) => ({ at: m.index, coach: m[1].toUpperCase() })), ...[...t.matchAll(seat)].map((m) => ({ at: m.index, seats: m[1].split(/\s*(?:,|&|\+|\band\b|\bet\b|\bund\b|\be\b|\by\b)\s*/i).filter(Boolean) }))].sort((a, b) => a.at - b.at);
+  const out = []; let now = null, held = [];
+  for (const x of all) {
+    if (x.coach) { now = x.coach; for (const s of held) out.push({ coach: now, seat: s }); held = []; }
+    else for (const s of x.seats) { const v = s.toUpperCase(); if (now) out.push({ coach: now, seat: v }); else held.push(v); }
+  }
+  return out.filter((x, n) => out.findIndex((y) => y.coach === x.coach && y.seat === x.seat) === n);
 }
 
 const add = (a, b) => [a[0] + b[0], a[1] + b[1]], mid = (x) => (x[0] + x[1]) / 2;
@@ -494,4 +601,30 @@ export function wagonPage(l) {
   // L'année d'horaire commence à la mi-décembre.
   const [y, m, d] = l.start.slice(0, 10).split('-').map(Number);
   return `https://www.vagonweb.cz/razeni/vlak.php?${new URLSearchParams({ zeme: code, cislo: num, rok: String(m === 12 && d >= 13 ? y + 1 : y), lang: 'en' })}`;
+}
+
+// ---- tour à pied : partir d'ici, passer partout, revenir. Le plus proche d'abord, puis on décroise (2-opt).
+
+// ---- journée en ville : le temps sur place par genre, et les déplacements estimés entre deux lieux.
+
+// ---- horaires d'ouverture, format OpenStreetMap (les formes courantes). Ce qu'on ne sait pas lire reste inconnu.
+
+// ---- ce qui cloche dans une journée. « rows » vient de planDay ; « trains » : départs du jour { dep (minutes), p (gare), name }.
+
+// ---- répartir les lieux sans jour. days : [{ day, near: [points], from, start, end, places: [déjà prévus] }].
+
+// ---- à deux : chacun dit ce dont il a envie (1), ou pas (-1). Qui propose un lieu en a envie.
+export const votesOf = (x) => x.votes || (x.by ? { [x.by]: 1 } : {});
+export const both = (x) => Object.values(votesOf(x)).filter((v) => v > 0).length > 1;
+
+// ---- import d'une liste (écrite par une IA ou à la main), lue sans IA.
+// ---- réponse d'une IA : des lieux en JSON, avec ce qu'elle en sait. Lue même entourée de texte, ponctuée de citations ou coupée.
+const say = (v, n) => (typeof v === 'string' || typeof v === 'number' ? String(v).replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim().slice(0, n) : '');
+
+// Le résultat ressemble-t-il au nom demandé ? La plupart des mots en commun, hors articles et nom de la ville.
+// « loose » : un seul mot suffit, pour proposer sans choisir.
+export function likeName(asked, found, city = '', loose = false) {
+  const words = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !['the', 'les', 'des', 'and', 'cafe', 'coffee', 'museum', 'musee', 'restaurant', 'bar'].includes(w));
+  const skip = new Set(words(city)), a = [...new Set(words(asked).filter((w) => !skip.has(w)))], b = new Set(words(found)), n = a.filter((w) => b.has(w)).length;
+  return a.length ? n >= (loose ? 1 : Math.ceil(a.length * 0.6)) : words(found).join(' ') === words(asked).join(' ');
 }

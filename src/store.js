@@ -1,5 +1,7 @@
 // Données : tables tp_* (D1) et fichiers chiffrés (R2).
 import { setSwedish } from './pays.js';
+import { setGerman } from './allemagne.js';
+import { unique } from '../public/calc.js';
 import { sha256, safeEqual, randomToken, randomHex, b64url } from './auth.js';
 
 // Les personnes sont créées dans l'interface. « owner » installe et garde la priorité ; « partner » partage le voyage
@@ -52,16 +54,18 @@ export async function schema(env) {
     run('CREATE TABLE IF NOT EXISTS tp_rate (k TEXT PRIMARY KEY, n INTEGER NOT NULL, reset_at INTEGER NOT NULL)'),
   ]);
   // Colonnes ajoutées après coup.
-  const { results } = await run("SELECT name FROM pragma_table_info('tp_sessions')").all();
-  for (const [name, type] of [['agent', 'TEXT'], ['seen', 'INTEGER']]) if (!results.some((c) => c.name === name)) await run(`ALTER TABLE tp_sessions ADD COLUMN ${name} ${type}`).run().catch((e) => { if (!/duplicate column/i.test(e.message)) throw e; });
+  for (const [table, cols] of [['tp_costs', [['cat', 'TEXT'], ['fixed', 'INTEGER'], ['edit_by', 'TEXT'], ['edit_at', 'TEXT']]], ['tp_docs', [['trip', "TEXT NOT NULL DEFAULT 'main'"]]], ['tp_sessions', [['agent', 'TEXT'], ['seen', 'INTEGER']]]]) {
+    const { results } = await run(`SELECT name FROM pragma_table_info('${table}')`).all();
+    for (const [name, type] of cols) if (!results.some((c) => c.name === name)) await run(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`).run().catch((e) => { if (!/duplicate column/i.test(e.message)) throw e; });
+  }
   ready = true;
 }
 
 export const getKv = async (env, k) => (await env.DB.prepare('SELECT v FROM tp_kv WHERE k = ?').bind(k).first())?.v ?? null;
 export const setKv = (env, k, v) => env.DB.prepare('INSERT OR REPLACE INTO tp_kv (k, v) VALUES (?, ?)').bind(k, v).run();
-// Clé suédoise prête pour cette minute, sans relire la base à chaque train.
+// Clés suédoise et allemande prêtes pour cette minute, sans relire la base à chaque train.
 let seAt = 0;
-export const swedishReady = async (env, now = Date.now()) => { if (now - seAt < 60e3) return; seAt = now; setSwedish(await getKv(env, 'sekey')); };
+export const swedishReady = async (env, now = Date.now()) => { if (now - seAt < 60e3) return; seAt = now; const [se, de] = await Promise.all([getKv(env, 'sekey'), getKv(env, 'dekey')]); setSwedish(se); setGerman(de); };
 export const forgetSwedish = () => { seAt = 0; };
 export const getJson = async (env, k) => JSON.parse((await getKv(env, k)) || 'null');
 
@@ -73,6 +77,7 @@ export const nameOf = (who) => PEOPLE[who] || VIEWERS[who];
 // L'identifiant de cache d'une étape porte celui du voyage : deux voyages ne partagent jamais leur direct.
 export async function getTrip(env, t) {
   const trip = await getJson(env, kk(t, 'trip'));
+  if (trip) trip.items = unique(trip.items);
   if (trip && t !== 'main') for (const i of trip.items) i.key = `${t}.${i.id}`;
   return trip;
 }

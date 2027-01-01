@@ -1,7 +1,8 @@
 // Sources nationales, interrogées directement, là où l'agrégateur européen n'a ni direct ni quai.
-// Finlande : Digitraffic (Fintraffic). Norvège : Entur, registre national. Belgique : iRail, données SNCB. Suède : Trafikverket, avec une clé gratuite.
+// Finlande : Digitraffic (Fintraffic). Norvège : Entur, registre national. Belgique : iRail, données SNCB. Suède : Trafikverket, avec une clé gratuite. Allemagne : Deutsche Bahn, avec une clé gratuite (allemagne.js).
 // Chaque fonction rend { dep, arr, platform, arrPlatform, cancelled } pour un train, ou null si elle ne le reconnaît pas.
 import { agent } from './config.js';
+import { inGermany, german } from './allemagne.js';
 const get = async (url, init = {}) => {
   const r = await fetch(url, { ...init, headers: { 'User-Agent': agent(), ...init.headers }, signal: AbortSignal.timeout(6000) });
   if (!r.ok) throw new Error(`${new URL(url).host} ${r.status}`);
@@ -22,7 +23,9 @@ export function readNorwegian(d, l) {
   const g = (d?.data?.trip?.tripPatterns || []).flatMap((p) => p.legs).find((x) => x.mode === 'rail' && near(x.aimedStartTime, l.start) && near(x.aimedEndTime, l.stop, 5 * 60e3));
   if (!g) return null;
   const a = g.fromEstimatedCall, b = g.toEstimatedCall;
-  return { dep: g.realtime ? min(g.expectedStartTime, g.aimedStartTime) : null, arr: g.realtime ? min(g.expectedEndTime, g.aimedEndTime) : null, platform: a?.quay?.publicCode || null, arrPlatform: b?.quay?.publicCode || null, cancelled: !!(a?.cancellation || b?.cancellation) };
+  // Messages publiés par les exploitants norvégiens (Entur), en anglais quand ils le donnent.
+  const notes = [...new Set((g.situations || []).map((s) => (s.summary || []).find((x) => x.language === 'en')?.value || s.summary?.[0]?.value).filter(Boolean))].slice(0, 2);
+  return { ...(notes.length ? { notes } : {}), dep: g.realtime ? min(g.expectedStartTime, g.aimedStartTime) : null, arr: g.realtime ? min(g.expectedEndTime, g.aimedEndTime) : null, platform: a?.quay?.publicCode || null, arrPlatform: b?.quay?.publicCode || null, cancelled: !!(a?.cancellation || b?.cancellation) };
 }
 export function readBelgian(d, l) {
   const all = [].concat(d?.stops?.stop || []), at = (s) => Number(s) * 1000;
@@ -54,12 +57,13 @@ export const swedishCars = (l) => (l.se && seKey && numberOf(l) ? async () => sw
 export async function swedishOk(key) {
   try { const d = await swedishAsk(key, `<EQ name="LocationSignature" value="Cst"/><EQ name="ActivityType" value="Avgang"/><GT name="AdvertisedTimeAtLocation" value="${new Date().toISOString()}"/>`, 12); return { ok: true, rows: d?.RESPONSE?.RESULT?.[0]?.TrainAnnouncement || [] }; } catch (e) { return { ok: /40[013]$/.test(e.message) ? false : null, rows: [], why: e.message }; }
 }
-const TRIP = 'query($a:Float!,$b:Float!,$c:Float!,$d:Float!,$t:DateTime!){trip(from:{coordinates:{latitude:$a,longitude:$b}},to:{coordinates:{latitude:$c,longitude:$d}},dateTime:$t,numTripPatterns:6,modes:{accessMode:foot,egressMode:foot,transportModes:[{transportMode:rail}]}){tripPatterns{legs{mode realtime aimedStartTime expectedStartTime aimedEndTime expectedEndTime fromEstimatedCall{cancellation quay{publicCode}} toEstimatedCall{cancellation quay{publicCode}}}}}}';
+const TRIP = 'query($a:Float!,$b:Float!,$c:Float!,$d:Float!,$t:DateTime!){trip(from:{coordinates:{latitude:$a,longitude:$b}},to:{coordinates:{latitude:$c,longitude:$d}},dateTime:$t,numTripPatterns:6,modes:{accessMode:foot,egressMode:foot,transportModes:[{transportMode:rail}]}){tripPatterns{legs{mode realtime aimedStartTime expectedStartTime aimedEndTime expectedEndTime fromEstimatedCall{cancellation quay{publicCode}} toEstimatedCall{cancellation quay{publicCode}}situations{summary{value language}}}}}}';
 const SOURCES = [
   [(l) => l.se && seKey && numberOf(l), async (l) => readSwedish(await swedish(l), l)],
   [(l) => !l.se && /^vr\b/i.test(l.operator || '') && numberOf(l), async (l) => readFinnish(await get(`https://rata.digitraffic.fi/api/v1/trains/${l.start.slice(0, 10)}/${numberOf(l)}`, { headers: { 'Digitraffic-User': 'open-european-train-planner' } }), l)],
   [(l) => !l.se && /^(vy|sj nord|sj norge|go-ahead n|flytoget|bane nor)/i.test(l.operator || '') && l.a && l.b, async (l) => readNorwegian(await get('https://api.entur.io/journey-planner/v3/graphql', { method: 'POST', headers: { 'Content-Type': 'application/json', 'ET-Client-Name': 'open-european-train-planner' }, body: JSON.stringify({ query: TRIP, variables: { a: l.a[0], b: l.a[1], c: l.b[0], d: l.b[1], t: new Date(+new Date(l.start) - 120e3).toISOString() } }) }), l)],
   [(l) => /sncb|nmbs/i.test(l.operator || '') && /^(IC|EC|L|P|S\d*)\s?\d+/.test(l.line || ''), async (l) => { const [y, m, d] = l.start.slice(0, 10).split('-'); return readBelgian(await get(`https://api.irail.be/vehicle/?${new URLSearchParams({ id: `BE.NMBS.${l.line.replace(/\s/g, '')}`, date: `${d}${m}${y.slice(2)}`, format: 'json', lang: 'fr' })}`), l); }],
+  [(l) => !l.se && !l.crs && inGermany(l), german],
 ];
 export const hasDirect = (l) => l.mode === 'train' && SOURCES.some(([test]) => test(l));
 export async function direct(l) {

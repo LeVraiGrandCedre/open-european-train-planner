@@ -31,7 +31,8 @@ async function reference(env, cur, d) {
   if (saved) return Number(saved);
   const v = (await ask(`https://api.frankfurter.dev/v1/${d}?base=${cur}&symbols=CHF`)).rates?.CHF;
   if (!(v > 0)) throw new Error('cours absent');
-  await setKv(env, k, String(v));
+  // Aujourd'hui, la BCE n'a peut-être pas encore publié : ce serait le cours d'hier, qu'on ne fige pas.
+  if (d < new Date().toISOString().slice(0, 10)) await setKv(env, k, String(v));
   return v;
 }
 // Un cours en direct qui s'écarte de plus de 4 % de la référence est écarté.
@@ -62,21 +63,24 @@ export async function rates(env, day) {
 export const lastRates = async (env) => (await getJson(env, 'fx:live')) || { GBP: Number(await getKv(env, 'fx:GBP')) || 1.1, EUR: Number(await getKv(env, 'fx:EUR')) || 0.93 };
 
 export async function listCosts(env) {
-  const { results } = await env.DB.prepare('SELECT id, title, amount, currency, chf, payer, split, day, cat, fixed FROM tp_costs ORDER BY day DESC, created_at DESC').all();
+  const { results } = await env.DB.prepare('SELECT id, title, amount, currency, chf, payer, split, day, cat, fixed, "by" AS author, created_at, edit_by, edit_at FROM tp_costs ORDER BY day DESC, created_at DESC').all();
   return results;
 }
 export async function saveCost(env, b, who) {
   const amount = cents(Number(b.amount)) / 100, title = String(b.title || '').trim().slice(0, 120);
-  if (!/^[\w-]{1,60}$/.test(b.id || '') || !title || !(amount > 0 && amount < 1e6)) return 'Montant ou intitulé manquant';
+  if (!/^[\w-]{1,60}$/.test(b.id || '') || !title || !(amount && Math.abs(amount) < 1e6)) return 'Montant ou intitulé manquant';
   if (!CURRENCIES.includes(b.currency) || !Object.hasOwn(PEOPLE, b.payer) || !['both', 'owner', 'partner'].includes(b.split) || !/^\d{4}-\d\d-\d\d$/.test(b.day || '') || Number.isNaN(Date.parse(b.day))) return 'Dépense invalide';
   const cat = b.cat === 'versement' || CATS.includes(b.cat) ? b.cat : title === 'Remboursement' ? 'versement' : guess(title);
-  if (cat === 'versement' && (b.currency !== 'CHF' || b.split === 'both' || b.split === b.payer)) return 'Versement invalide';
+  if (cat === 'versement' && (amount < 0 || b.currency !== 'CHF' || b.split === 'both' || b.split === b.payer)) return 'Versement invalide';
   const c = { amount, currency: b.currency, day: b.day, chf: Number(b.chf), ...(b.fixed == null ? {} : { fixed: !!b.fixed }) };
-  if (c.chf >= 1e6) return 'Montant invalide';
-  const old = await env.DB.prepare('SELECT amount, currency, chf, day, fixed FROM tp_costs WHERE id = ?').bind(b.id).first();
+  if (Math.abs(c.chf) >= 1e6) return 'Montant invalide';
+  const old = await env.DB.prepare('SELECT title, amount, currency, chf, payer, split, day, cat, fixed, edit_by, edit_at FROM tp_costs WHERE id = ?').bind(b.id).first();
   const chf = keptChf(c, old) ?? cents(amount * (await rates(env, b.day))[b.currency]) / 100;
-  const fixed = b.currency !== 'CHF' && c.chf > 0 && (c.fixed ?? true) ? 1 : 0;
-  await env.DB.prepare('INSERT OR REPLACE INTO tp_costs (id, title, amount, currency, chf, payer, split, day, by, cat, fixed, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, coalesce((SELECT created_at FROM tp_costs WHERE id = ?1), ?12))')
-    .bind(b.id, title, amount, b.currency, chf, b.payer, b.split, b.day, who, cat, fixed, new Date().toISOString()).run();
+  const fixed = b.currency !== 'CHF' && c.chf && c.chf > 0 === amount > 0 && (c.fixed ?? true) ? 1 : 0;
+  // Qui l'a ajoutée ne change pas ; une correction qui change quelque chose est signée et datée.
+  const now = new Date().toISOString(), next = { title, amount, currency: b.currency, chf, payer: b.payer, split: b.split, day: b.day, cat };
+  const changed = old && Object.entries(next).some(([k, v]) => (k === 'cat' ? old.cat && old.cat !== v : old[k] !== v));
+  await env.DB.prepare('INSERT OR REPLACE INTO tp_costs (id, title, amount, currency, chf, payer, split, day, by, cat, fixed, created_at, edit_by, edit_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, coalesce((SELECT "by" FROM tp_costs WHERE id = ?1), ?9), ?10, ?11, coalesce((SELECT created_at FROM tp_costs WHERE id = ?1), ?12), ?13, ?14)')
+    .bind(b.id, title, amount, b.currency, chf, b.payer, b.split, b.day, who, cat, fixed, now, changed ? who : old?.edit_by ?? null, changed ? now : old?.edit_at ?? null).run();
   return null;
 }

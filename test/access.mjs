@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 const B = 'http://localhost:8787', ROOT = fileURLToPath(new URL('../', import.meta.url));
 const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
 const sql = (q) => JSON.parse(execFileSync(process.env.WRANGLER || 'npx', [...(process.env.WRANGLER ? [] : ['wrangler']), 'd1', 'execute', 'train-planner', '--local', '--persist-to', process.env.ETAT, '--json', '--command', q], { cwd: ROOT, stdio: 'pipe' }).toString())[0].results;
+// La base locale bloque Node plusieurs secondes : la connexion gardée ouverte est alors morte, on la rouvre.
+const direct = globalThis.fetch; globalThis.fetch = (...a) => direct(...a).catch(() => direct(...a));
 await fetch(`${B}/`);
 // 0. installation : jamais sans le secret, et une page vide ne dit rien d'autre
 const inst = (o) => fetch(`${B}/setup`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ name: 'Eve', mail: 'eve@example.ch', ...o }) });
@@ -36,7 +38,7 @@ t('un refus ne dit jamais ce qui est faux', refus.size === 1, refus.size);
 sql("DELETE FROM tp_rate"); let last; for (let k = 0; k < 17; k++) last = await login('z@example.ch', 'x'); t('blocage après 15 essais', /Trop d’essais/.test(last.text)); t('bloqué même avec le bon code', (await login(MAIL.owner, CODE.owner)).status !== 303); sql("DELETE FROM tp_rate");
 
 // 2. rôle × adresse × méthode
-const READ = ['me', 'rame/x1', 'live/x1', 'board/x1', 'stops/x1', 'places', 'routes', 'wagons', 'way', 'shape', 'near', 'metro', 'trains', 'train', 'sky', 'quota', 'fare'], PRIVATE = ['fx', 'leave', 'trips', 'trips/abcdefgh', 'access', 'people', 'file/dc/0', 'push', 'sessions', 'sessions/0123456789abcdef', 'rtt', 'nre', 'se', 'docs/dc', 'docs', 'costs', 'costs/k', 'access', 'wipe', 'trip', 'trips/main', 'trips/main/leave', 'nimporte'];
+const READ = ['me', 'rame/x1', 'live/x1', 'board/x1', 'stops/x1', 'places', 'routes', 'wagons', 'way', 'shape', 'near', 'metro', 'trains', 'train', 'sky', 'quota', 'fare'], PRIVATE = ['fx', 'leave', 'trips', 'trips/abcdefgh', 'access', 'people', 'file/dc/0', 'push', 'sessions', 'sessions/0123456789abcdef', 'rtt', 'nre', 'se', 'de', 'docs/dc', 'docs', 'costs', 'costs/k', 'access', 'wipe', 'trip', 'trips/main', 'trips/main/leave', 'nimporte'];
 const call = (path, method, cookie, headers = { 'X-App': '1' }) => fetch(`${B}/api/${path}`, { method, redirect: 'manual', headers: { ...(cookie ? { Cookie: cookie } : {}), ...headers }, ...(method === 'GET' || method === 'HEAD' ? {} : { body: '{}' }) });
 for (const path of [...READ, ...PRIVATE]) for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']) {
   for (const cookie of [null, 'tp_s=faux', `tp_s=${'a'.repeat(32)}`, `rv_s=${S.owner.split('=')[1]}`]) { const r = await call(path, method, cookie); t(`anonyme ${method} ${path}`, r.status === 401, r.status); }
@@ -71,7 +73,7 @@ t('mauvais code', (await J(j0, 'unlock', 'POST', { code: 'ZZZZ' })).status === 4
 const made = await (await J(S.owner, 'access', 'POST', { who: 'guest' })).json(); t('code donné par Owner', /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(made.code));
 t('créer un code ne coupe pas sa lecture', (await J(j0, 'me')).status === 200); const up = await J(j0, 'unlock', 'POST', { code: made.code.toLowerCase() }), jf = up.headers.get('set-cookie')?.split(';')[0]; t('bon code', up.status === 200 && jf); t('ancienne session fermée', (await J(j0, 'me')).status === 401);
 t('connexion directe avec adresse et code', (await login(MAIL.guest, made.code)).status === 303); t('code de Guest avec adresse de Owner', (await login(MAIL.owner, made.code)).status === 401);
-for (const [p, m] of [['trip', 'PUT'], ['docs', 'POST'], ['costs', 'POST'], ['costs/k', 'DELETE'], ['wipe', 'POST'], ['rtt', 'GET'], ['rtt', 'POST'], ['nre', 'GET'], ['nre', 'POST'], ['se', 'GET'], ['se', 'POST'], ['fx', 'GET'], ['docs/dc', 'DELETE'], ['docs/db', 'DELETE']]) t(`Guest complet, voyage principal : ${m} ${p}`, (await J(jf, p, m, m === 'GET' ? undefined : { confirm: 'EFFACER', items: [] })).status === 403);
+for (const [p, m] of [['trip', 'PUT'], ['docs', 'POST'], ['costs', 'POST'], ['costs/k', 'DELETE'], ['wipe', 'POST'], ['rtt', 'GET'], ['rtt', 'POST'], ['nre', 'GET'], ['nre', 'POST'], ['se', 'GET'], ['se', 'POST'], ['de', 'GET'], ['de', 'POST'], ['fx', 'GET'], ['docs/dc', 'DELETE'], ['docs/db', 'DELETE']]) t(`Guest complet, voyage principal : ${m} ${p}`, (await J(jf, p, m, m === 'GET' ? undefined : { confirm: 'EFFACER', items: [] })).status === 403);
 for (const w of ['owner', 'partner', 'x', null, '__proto__']) t(`Guest ne crée pas de code pour ${w}`, (await J(jf, 'access', 'POST', { who: w })).status === 400);
 let mm = await (await J(jf, 'me')).text(); t('Guest complet : toujours sans secret du voyage principal', !/SECRET|tel:/.test(mm)); for (const d of ['dc', 'dp', 'db']) t(`Guest complet : billet ${d}`, (await J(jf, `file/${d}/0`)).status === 404);
 const T1 = (await (await J(jf, 'trips', 'POST', { title: 'Berlin' })).json()).id; t('voyage créé', /^[a-z0-9]{12}$/.test(T1));
@@ -90,6 +92,13 @@ t('ajouter exige le code', (await J(await visit(), 'trip', 'PUT', { items: [it('
 t('ajouter : son étape passe', (await J(jf, 'trip', 'PUT', { title: 'pirate', items: [it('x1', { title: 'écrasé' }), it('faux', { by: 'owner' }), it('nu'), it('j1', { by: 'guest', info: ['note'], links: [['x', 'javascript:alert(1)'], ['ok', 'https://a.ch']] })] })).status === 200);
 t('ajouter : rien d’autre n’a bougé', JSON.stringify(stored().items.filter((i) => i.by !== 'guest')) === before && stored().title !== 'pirate' && stored().items.length === JSON.parse(before).length + 1); t('ajouter : lien piégé retiré', JSON.stringify(stored().items.at(-1).links) === '[["ok","https://a.ch"]]');
 const ja = await (await J(jf, 'me')).text(); t('ajouter : toujours aucun secret', !/SECRET|tel:/.test(ja) && JSON.parse(ja).adds === true); for (const [p, m] of [['docs', 'POST'], ['costs', 'POST'], ['docs/dc', 'DELETE'], ['wipe', 'POST'], ['fx', 'GET']]) t(`ajouter ne donne pas ${m} ${p}`, (await J(jf, p, m, m === 'GET' ? undefined : { confirm: 'EFFACER' })).status === 403);
+{
+  const C = (o) => J(S.owner, 'costs', 'POST', { id: 'rx', title: 'Tour', amount: 20, currency: 'CHF', payer: 'partner', split: 'both', day: '2026-12-09', ...o }), row_ = (id) => sql(`SELECT * FROM tp_costs WHERE id = '${id}'`)[0];
+  t('achat', (await C({})).status === 200); t('remboursement accepté, en négatif', (await C({ id: 'rx-r1', amount: -20 })).status === 200 && row_('rx-r1').chf === -20);
+  t('remboursement en livres au cours de l’achat', (await C({ id: 'rx-r2', amount: -10, currency: 'GBP', chf: -11.05, fixed: true })).status === 200 && row_('rx-r2').chf === -11.05 && row_('rx-r2').fixed === 1);
+  t('montant nul refusé', (await C({ id: 'ry', amount: 0 })).status === 400); t('règlement négatif refusé', (await C({ id: 'ry', amount: -5, cat: 'versement', split: 'owner' })).status === 400); t('montant énorme refusé', (await C({ id: 'ry', amount: -1e7 })).status === 400);
+  for (const id of ['rx', 'rx-r1', 'rx-r2']) await J(S.owner, `costs/${id}`, 'DELETE');
+}
 const old_ = stored(); await J(S.owner, 'trip', 'PUT', { ...old_, items: old_.items.filter((i) => i.id !== 'j1') }); t('une vieille copie n’efface pas l’ajout d’un autre', stored().items.some((i) => i.id === 'j1')); await J(S.owner, 'trip', 'PUT', { ...old_, gone: ['j1'], items: old_.items.filter((i) => i.id !== 'j1') }); t('l’organisateur peut le retirer', !stored().items.some((i) => i.id === 'j1') && !('gone' in stored()));
 await J(S.owner, 'trips/main', 'PATCH', { members: { guest: '' } }); for (const [n_, ck] of [['avec code', jf], ['sans code', await visit()]]) { const r = await J(ck, 'me'), b = await r.text(), d = JSON.parse(b); t(`retiré ${n_} : son accueil, sans le voyage`, r.status === 200 && d.trip === null && !d.trips.some((x) => x.id === 'main') && !d.geo && !d.tracks && !/SECRET|Écosse/.test(b)); for (const p of ['live/x1', 'stops/x1', 'board/x1', 'rame/x1']) t(`retiré ${n_} : ${p}`, (await J(ck, p)).status === 404); }
 t('retiré : garde son voyage à lui', (await main_(jf)).trips.map((x) => x.id).join() === T1);

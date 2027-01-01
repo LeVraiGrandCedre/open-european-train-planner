@@ -21,7 +21,8 @@ The screenshots show a made-up trip.
 - **Tickets offline.** PDFs and images are encrypted on the server and stored on each phone. Everyone only sees their own.
 - **Live data.** Delays, platforms and cancellations, with a fallback when a source does not answer.
 - **Where you are.** Train position from GPS or the timetable, next stop, changes, high-speed sections.
-- **Where to buy**: each search result links to the operator that sells the ticket, without a reseller fee. The app does not know prices.
+- **The right screen at the right moment.** Before leaving: when to go. At the station: platform, coach and seat. On board: next stop and arrival. Changing: the next train and its platform. Arriving: what comes next. You can also pick the screen yourself.
+- **Where to buy**: each search result links to the operator that sells the ticket, without a reseller fee.
 - **Sights you choose**: add or import places along a train (KML from Google My Maps, GPX, GeoJSON or plain text) and tick the ones that should notify you 5 minutes before.
 - **Station maps**, floor by floor, with your platform highlighted and your own position. 34 large stations in France, Great Britain, Switzerland, Germany and Prague, drawn from OpenStreetMap and kept on the phone.
 - **Metros** at those stations: next departures and disruptions.
@@ -30,9 +31,9 @@ The screenshots show a made-up trip.
 - **Few notifications**: tomorrow’s first departure, one reminder before each train, platform changes, real delays, connections at risk, and a welcome note in a new city.
 - **Light on free services**: answers are cached and shared between travellers, asked rarely until the last hour, and capped per hour.
 - **Shared expenses** for two, in CHF, EUR and GBP, balanced in CHF.
-- **Three tabs.** Trip: the current step, three or four shortcuts that fit it, then the rest of the day. Map: your journey, and a search to go anywhere. Wallet: tickets and shared expenses.
+- **Main tabs.** Trip: the current step, three or four shortcuts that fit it, then the rest of the day. Map: your journey, and a search to go anywhere. Wallet: tickets and shared expenses.
 - **On board screen**: a speedometer (GPS speed, line limit, top speed) that works offline, but not in tunnels, and the other trains on your line: ahead, behind, and when the next one passes you. Their positions are estimated from timetables and announced delays, except in Finland and Norway, which publish real ones.
-- **Seat reservations** with a reminder to cancel a backup seat bought from Czech Railways.
+- **Seat reservations with a pass**: whether the train needs one, what it usually costs and where to book it. Then paste the confirmation: coach, seat and reference are filled in. Includes a reminder to cancel a backup seat bought from Czech Railways.
 - **Pass or tickets**: compares an Interrail Global Pass (including reservation fees) with ordinary tickets, in both classes, for the whole trip. It says when a price is missing and what it would have to be for the pass to win.
 - **Bikes**, assembled or in a bag: what each operator allows, shown on every search result.
 - **People and access**: invite someone to a trip and choose what they can do: view, or add their own steps. Tickets, codes and expenses stay with the organisers.
@@ -54,7 +55,8 @@ The screenshots show a made-up trip.
 | Eurostar | Transitous | Eurostar feed | usual order |
 | Finland, Norway, Belgium | Transitous | national sources, no key: Digitraffic, Entur, iRail | Belgium, Finland |
 | Sweden | Transitous | Trafikverket, with your own free key | order of the coaches |
-| Germany and others | Transitous | depends on the country | trains shared with Switzerland |
+| Germany | Transitous | Deutsche Bahn Timetables, with your own free key; Transitous without it | trains shared with Switzerland |
+| Others | Transitous | depends on the country | trains shared with Switzerland |
 
 Today’s train formation with 1st and 2nd class: Switzerland and its cross-border trains, Belgium (iRail). Finland (Digitraffic) gives the cars without the classes. Great Britain gives the number of cars, and the classes when the operator publishes them (free National Rail key). Other long-distance trains link to their page on vagonWEB.
 
@@ -98,6 +100,8 @@ Open the address printed by `deploy`, type your name, your e-mail and the setup 
 
 **British trains**: get a free token on [api-portal.rtt.io](https://api-portal.rtt.io) and paste it in ⋯ › Settings › Realtime Trains.
 
+**German trains**: on [DB API Marketplace](https://developers.deutschebahn.com/), create an application, subscribe it to “Timetables” (free, 60 requests per minute) and paste its Client ID and API key in the same place. New in 6.0 and only tested with recorded and made-up answers so far: please report what you see.
+
 ## Limits and good manners
 
 `src/budget.js` caps the calls to each service, below their real limits. When a cap gets close, the interface says so and guests are slowed down first. A simulation with three phones open all day used less than 10 % of Cloudflare's daily free requests. Please keep these caps: several sources are run by volunteers.
@@ -119,7 +123,7 @@ npm run dev                                   # http://localhost:8787
 npm test
 ```
 
-`test/access.mjs` tries every role on every address (about 1700 checks); its header says how to run it.
+`test/access.mjs` tries every role on every address (about 2300 checks) and `test/ui.py` opens the screens on two phone sizes in both languages; their headers say how to run them.
 
 To redraw or add a station map: list it in `scripts/station-plans/fetch.py` and in `GARES` (`public/gare.js`), then run `fetch.py` and `draw.py` (Python with `shapely`). Look at the result before publishing it: some stations are poorly mapped.
 

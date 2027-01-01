@@ -1,4 +1,4 @@
-/* v5.9 */
+/* v6.0 */
 // Carte OpenStreetMap (OpenFreeMap, sans clé) dessinée avec MapLibre, aux couleurs du site.
 // Chaque morceau de carte vu ou téléchargé est gardé sur le téléphone.
 const OFM = 'https://tiles.openfreemap.org';
@@ -101,7 +101,7 @@ const style = {
     label('town', 'place', cls('town', 'village'), z(8, 11, 14, 16), { minzoom: 8 }),
     label('city', 'place', cls('city'), z(4, 11, 11, 20), { maxzoom: 13 }),
     { id: 'calls', type: 'circle', source: 'calls', paint: { 'circle-radius': z(5, 2.5, 10, 4.5), 'circle-color': '#FFFFFF', 'circle-stroke-color': '#B23A1E', 'circle-stroke-width': 2 } },
-    { id: 'call-names', type: 'symbol', source: 'calls', layout: { 'text-field': ['format', ['get', 'name'], {}, ['concat', '\n', ['get', 'time']], { 'font-scale': 0.85 }], 'text-font': ['Noto Sans Regular'], 'text-size': 12.5, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.7, 'text-justify': 'auto' }, paint: { 'text-color': '#111111', 'text-halo-color': '#FFFFFF', 'text-halo-width': 1.8 } },
+    { id: 'call-names', type: 'symbol', source: 'calls', layout: { 'text-field': ['format', ['get', 'name'], {}, ['concat', '\n', ['get', 'time']], { 'font-scale': 0.85, 'text-color': ['case', ['boolean', ['get', 'late'], false], '#B23A1E', '#111111'] }], 'text-font': ['Noto Sans Regular'], 'text-size': 12.5, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.7, 'text-justify': 'auto' }, paint: { 'text-color': '#111111', 'text-halo-color': '#FFFFFF', 'text-halo-width': 1.8 } },
     { id: 'stops', type: 'circle', source: 'stops', paint: { 'circle-radius': 5, 'circle-color': '#FFFFFF', 'circle-stroke-color': '#111111', 'circle-stroke-width': 3 } },
     { id: 'stop-names', type: 'symbol', source: 'stops', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 14, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.9, 'text-justify': 'auto', 'text-max-width': 9 }, paint: { 'text-color': '#111111', 'text-halo-color': '#FFFFFF', 'text-halo-width': 2 } },
     { id: 'others', type: 'circle', source: 'others', paint: { 'circle-radius': z(6, 4, 11, 7), 'circle-color': ['match', ['get', 'kind'], 'same', '#0A5FCC', 'face', '#C4231B', 'sel', '#FFC629', '#8A8A86'], 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 2, 'circle-opacity': ['step', ['zoom'], ['match', ['get', 'kind'], 'other', 0, 1], 7.5, 1], 'circle-stroke-opacity': ['step', ['zoom'], ['match', ['get', 'kind'], 'other', 0, 1], 7.5, 1] } },
@@ -120,10 +120,27 @@ box.className = 'mapbox';
 // Prêter la carte à une autre fenêtre, puis la rendre où elle était, telle qu'elle était.
 export function borrow() {
   const host = box.parentNode, live = !box.classList.contains('still'), view = wanted;
-  return () => { if (!host?.isConnected || !view) return; mount(host, live); show(view, true).catch(() => {}); };
+  return () => { if (!host?.isConnected || !view) return false; mount(host, live); show(view, true).catch(() => {}); return true; };
+}
+// Le plan en plein écran : la même vue, qu'on peut déplacer ; en fermant, la carte revient dans sa miniature.
+function zoom() {
+  const give = borrow(), view = wanted, win = document.createElement('dialog'), field = document.createElement('div'), shut = document.createElement('button');
+  if (!view) return;
+  win.className = 'zoom'; shut.className = 'close'; shut.textContent = '×'; shut.setAttribute('aria-label', 'Fermer le plan');
+  shut.onclick = () => win.close(); win.onclose = () => { win.remove(); give(); };
+  win.append(field, shut); document.body.append(win); win.showModal();
+  mount(field, true); show(view, true).catch(() => {});
+  // Les lieux suivent la carte en grand ; en toucher un ferme le plan et l'ouvre.
 }
 export function mount(host, live) {
-  if (box.parentNode !== host) host.append(box);
+  if (live && host.classList.contains('mini')) {
+    live = false;
+    if (!host.dataset.zoom) {
+      host.dataset.zoom = '1'; host.setAttribute('role', 'button'); host.setAttribute('aria-label', 'Ouvrir le plan en grand');
+      host.addEventListener('click', (e) => { if (!e.target.closest('a, button, summary')) zoom(); });
+    }
+  }
+  if (box.parentNode !== host) { host.append(box); others([]); }
   box.classList.toggle('still', !live);
   if (map) for (const h of ['dragPan', 'scrollZoom', 'touchZoomRotate', 'doubleClickZoom', 'keyboard']) map[h][live ? 'enable' : 'disable']();
   if (map && live) map.touchZoomRotate.disableRotation();
@@ -137,7 +154,25 @@ async function start() {
   map = new gl.Map({ container: box, style, center: [-1, 52], zoom: 4, maxZoom: 18, attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false, fadeDuration: 0 });
   map.touchZoomRotate.disableRotation();
   await new Promise((ok) => map.once('style.load', ok));
+  map.on('click', (e) => {
+    const { x, y } = e.point, found = onLine && wanted?.lines.some((l) => l.id) && map.queryRenderedFeatures([[x - 14, y - 14], [x + 14, y + 14]], { layers: ['route', 'route-walk'] }).find((f) => f.properties.id);
+    if (found) onLine(found.properties.id);
+  });
+  map.on('click', (e) => {
+    const { x, y } = e.point, near = [[x - 18, y - 18], [x + 18, y + 18]];
+    if (!onStop || box.parentNode?.id !== 'map' || (onTrain && map.queryRenderedFeatures(near, { layers: ['others', 'other-names'] }).some((f) => f.properties.id))) return;
+    const f = map.queryRenderedFeatures(near, { layers: ['stops', 'stop-names', 'calls', 'call-names'] }).find((q) => q.properties.name);
+    if (f) onStop(f.properties.name, [f.geometry.coordinates[1], f.geometry.coordinates[0]]);
+  });
   map.on('click', (e) => { if (!onTrain) return; const { x, y } = e.point, hit = map.queryRenderedFeatures([[x - 18, y - 18], [x + 18, y + 18]], { layers: ['others', 'other-names'] }).find((f) => f.properties.id); if (hit) onTrain(hit.properties.id); });
+}
+export const warm = () => (ready ||= start().catch((e) => { ready = null; throw e; }));
+// Les tuiles de la carte affichée sont dessinées. Sans carte à l'écran, c'est déjà prêt.
+export const settled = () => (map && box.isConnected && !(map.loaded() && map.areTilesLoaded()) ? new Promise((ok) => map.once('idle', ok)) : null);
+export function times(calls) {
+  if (!map?.getSource('calls')) return;
+  map.getContainer().dataset.times = calls.map((c) => `${c[0]} ${c[3]}`).join('|');
+  set('calls', calls.map((c) => point([c[1], c[2]], { name: c[0], time: c[3], late: !!c[4] })));
 }
 // view : { lines: [[p, p]], stops: [[lat, lon, nom]], me, focus: [points] }
 export async function show(view, move) {
@@ -146,22 +181,28 @@ export async function show(view, move) {
   await ready;
   if (wanted !== view) return;
   map.resize();
-  set('route', view.lines.map((l) => ({ type: 'Feature', properties: { walk: !!l.walk, ...(l.color ? { color: l.color } : {}), ...(l.dim ? { dim: true } : {}) }, geometry: { type: 'LineString', coordinates: l.map((p) => [p[1], p[0]]) } })));
+  set('route', view.lines.map((l) => ({ type: 'Feature', properties: { walk: !!l.walk, ...(l.color ? { color: l.color } : {}), ...(l.dim ? { dim: true } : {}), ...(l.id ? { id: l.id } : {}) }, geometry: { type: 'LineString', coordinates: l.map((p) => [p[1], p[0]]) } })));
   set('calls', view.calls.map((c) => point([c[1], c[2]], { name: c[0], time: c[4] || c[3] })));
   set('stops', view.stops.map((p) => point(p, { name: p[2] || '' })));
   train(view.train);
   locate(view.me);
-  if (move) fit(view.focus, view.tight);
+  if (move) fit(view.focus, view.tight, view.side, view.pad);
 }
 export const train = (p) => map && set('train', p ? [point(p)] : []);
 // Autres trains : [[lat, lon, nom, 'same' | 'face' | 'other']]
-export const others = (list) => map && set('others', list.map((t) => point(t, { name: t[2], kind: t[3], id: t[4] || '' })));
+export const others = (list) => map && set('others', list.map((t) => point(t, { name: /^[A-Z]{2}\d{5,}$/.test(t[2]) ? '' : t[2], kind: t[3], id: t[4] || '' })));
+// Toucher un chemin : seules les lignes qui portent un « id » répondent.
+let onLine = null;
+export const tapLine = (fn) => { onLine = fn; };
+// Toucher un arrêt de la grande carte.
+let onStop = null;
+export const tapStop = (fn) => { onStop = fn; };
 // Toucher un train : large zone autour du doigt.
 let onTrain = null;
 export const tapTrain = (fn) => { onTrain = fn; };
 export const locate = (p, old = false) => map && set('me', p ? [point(p, { old })] : []);
-export function fit(points, tight) {
+export function fit(points, tight, side = 44, pad = null) {
   if (!map || !points.length) return;
   const lon = points.map((p) => p[1]), lat = points.map((p) => p[0]);
-  map.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], { padding: tight ? { top: 34, bottom: 64, left: 44, right: 44 } : { top: 110, bottom: 175, left: 60, right: 95 }, maxZoom: 16, duration: tight || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 500 });
+  map.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], { padding: pad || (tight ? { top: 34, bottom: 64, left: side, right: side } : { top: 110, bottom: 175, left: 60, right: 95 }), maxZoom: 16, duration: tight || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 500 });
 }

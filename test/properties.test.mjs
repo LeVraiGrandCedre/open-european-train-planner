@@ -13,7 +13,7 @@ import { fields, matchTrip } from '../src/live.js';
 import { leaveNotes, resNotes, plan, eve, clock, legsToTrace } from '../src/notify.js';
 import { daily, zoneOf } from '../src/weather.js';
 import { seal, goodEndpoint } from '../src/push.js';
-import { sane } from '../src/costs.js';
+import { sane, rates } from '../src/costs.js';
 import * as store from '../src/store.js';
 
 const RUNS = Number(process.env.RUNS || 3000), MIN = 60000;
@@ -21,7 +21,7 @@ const check = (prop, n = RUNS) => fc.assert(prop, { numRuns: n });
 const close = (a, b, e) => assert.ok(Math.abs(a - b) <= e, `${a} ≠ ${b}`);
 
 // ================================================= dépenses
-const cost = fc.record({ chf: fc.integer({ min: 1, max: 5_000_000 }).map((n) => n / 100), payer: fc.constantFrom('owner', 'partner'), split: fc.constantFrom('both', 'owner', 'partner') });
+const cost = fc.record({ chf: fc.integer({ min: -1_000_000, max: 5_000_000 }).map((n) => n / 100), payer: fc.constantFrom('owner', 'partner'), split: fc.constantFrom('both', 'owner', 'partner') });
 const costs = fc.array(cost, { maxLength: 60 });
 import { gareOf, quayKeys, GARES } from '../public/gare.js';
 import { londonLines, otherLines, inLondon } from '../src/metro.js';
@@ -55,6 +55,18 @@ test('dépenses : la part se recompose, et le solde en sort au centime exact', (
   assert.equal(c(x.half) + c(x.alone), c(x.mine)); assert.equal(c(x.half) + c(o.half), c(x.common)); assert.equal(c(x.common) + c(x.alone) + c(o.alone), c(calc.shares(l, w).total));
   assert.equal(c(x.paid) + c(x.sent) - c(x.got) - c(x.mine), c(calc.balance(l, w)));
 })));
+test('remboursement : tout rendre, même en plusieurs fois, ramène le solde et le total au départ', () => check(fc.property(fc.integer({ min: 2, max: 500_000 }), fc.integer({ min: 500, max: 1500 }), fc.constantFrom('owner', 'partner'), fc.constantFrom('both', 'owner', 'partner'), fc.array(fc.integer({ min: 1, max: 99 }), { maxLength: 5 }), (n, rate, payer, split, cuts) => {
+  const c = { id: 'c1', title: 'x', cat: 'repas', amount: n / 100, chf: Math.max(1, Math.round((n * rate) / 1000)) / 100, currency: 'GBP', payer, split }, l = [c];
+  const give = (amount) => { const left = calc.refundable(c, l); l.push({ ...c, id: `c1-r${l.length}`, amount: -amount, chf: -(amount === left.amount ? left.chf : Math.min(left.chf, calc.cents((amount * c.chf) / c.amount) / 100)) }); };
+  for (const q of cuts) { const { amount } = calc.refundable(c, l), a = Math.floor((calc.cents(amount) * q) / 100) / 100; if (a > 0 && a < amount) give(a); }
+  give(calc.refundable(c, l).amount);
+  assert.deepEqual(calc.refundable(c, l), { amount: 0, chf: 0 }); assert.equal(calc.balance(l, 'owner'), 0); assert.equal(calc.shares(l, 'partner').total, 0); assert.equal(calc.shares(l, 'partner').mine || 0, 0);
+})));
+test('remboursement : un achat au nom voisin n’est jamais touché, et le cours suit le signe', () => {
+  const l = [{ id: 'c1', amount: 5, chf: 5 }, { id: 'c12', amount: 9, chf: 9 }, { id: 'c12-r1', amount: -4, chf: -4 }];
+  assert.equal(calc.refundable(l[0], l).amount, 5); assert.equal(calc.refundable(l[1], l).amount, 5);
+  assert.equal(calc.keptChf({ currency: 'GBP', amount: -88, chf: 97.26 }, { currency: 'GBP', amount: 88, chf: 97.26 }), -97.26); assert.equal(calc.keptChf({ currency: 'GBP', amount: -5, chf: -5.5, fixed: true }), -5.5);
+});
 test('jours de pass : le retour passe avant le bonus', () => {
   const T = (id, a, o) => ({ id, type: 'train', day: a.slice(0, 10), start: `${a}+00:00`, ...o }), items = [T('a', '2030-05-01T08:00'), T('n', '2030-05-01T22:00', { stop: '2030-05-02T08:00+00:00' }), T('b', '2030-05-02T12:00'), T('c', '2030-05-03T08:00'), T('d', '2030-05-05T08:00')], at = Date.parse('2030-05-02T09:00Z');
   const p = calc.passPlan(items, { days: 4, bonus: ['2030-05-02'] }, at); assert.deepEqual([p.used, p.must, p.bonus, p.free, p.home, p.planned], [1, 2, 1, 0, true, 4]);
@@ -71,7 +83,31 @@ test('boussole : plus court chemin, iPhone et Android', () => {
   assert.equal(calc.turn(10, 350), 20); assert.equal(calc.turnText(calc.turn(10, 350)), 'Un peu à droite'); assert.equal(calc.turnText(-90), 'À gauche'); assert.equal(calc.turnText(-170), 'Derrière toi');
   assert.equal(calc.headingOf({ webkitCompassHeading: 90, webkitCompassAccuracy: 10 }, 270), 0); assert.equal(calc.headingOf({ webkitCompassHeading: 90, webkitCompassAccuracy: -1 }), null); assert.equal(calc.headingOf({ absolute: true, alpha: 270 }), 90); assert.equal(calc.headingOf({ absolute: false, alpha: 270 }), null);
 });
-test('places britanniques : grandes lignes seulement', () => { assert.ok(calc.reservable('Avanti West Coast', true)); assert.ok(!calc.reservable('ScotRail', true)); assert.ok(!calc.reservable('Avanti', false)); });
+test('réserver avec un pass : la bonne règle par compagnie, rien d’inventé pour les autres', () => {
+  const of = (operator, line = '') => calc.seatRule({ operator, line, from: 'London', to: 'Paris' });
+  for (const [op, line, need, by] of [['Avanti West Coast', 'Avanti', 'opt', 'gwr'], ['LNER', '', 'opt', 'lner'], ['London North Eastern Railway', '', 'opt', 'lner'], ['Great Western Railway', '', 'opt', 'gwr'], ['DB Fernverkehr AG', 'ICE 71', 'opt', 'db'], ['TGV Lyria 9775', '', 'must', 'pass'], ['SNCF', 'TGV INOUI 6607', 'must', 'pass'], ['SNCF', 'OUIGO Train Classique', 'must', 'pass'], ['Eurostar', '9008', 'must', 'pass'], ['Trenitalia', 'Frecciarossa 9311', 'must', 'pass'], ['ÖBB', 'RJX 162', 'opt', 'obb'], ['SJ', 'X2000 530', 'must', 'sj'], ['ÖBB', 'Nightjet 467', 'must', 'pass'], ['PKP Intercity', 'EIP 1300', 'must', 'pkp']]) { const r = of(op, line); assert.deepEqual([r?.need, r?.by?.key], [need, by], op + line); }
+  for (const op of ['ScotRail', 'SBB CFF', 'Nederlandse Spoorwegen', 'TER']) assert.deepEqual([of(op).need, of(op).by], ['no', null], op);
+  for (const op of ['', 'Compagnie inconnue', 'Slave', 'Navette']) assert.equal(of(op), null, op);
+  assert.equal(calc.seatPrice(of('Avanti West Coast')), 'Gratuit'); assert.equal(calc.seatPrice(of('TGV Lyria'), 'first'), '39 €'); assert.equal(calc.seatPrice(of('DB Fernverkehr')), '5,50 €'); assert.equal(calc.seatPrice(of('SNCF', 'TGV 1')), '10 à 20 €'); assert.equal(calc.seatPrice(of('ÖBB', 'Nightjet')), null);
+  for (const op of ['Avanti West Coast', 'LNER', 'TGV', 'DB Fernverkehr', 'Comboios de Portugal']) { const { by } = of(op); assert.ok(by.steps.length && (by.url === null || by.url.startsWith('https://')), op); }
+});
+test('moments du voyage : toujours un seul, dans l’ordre, et les limites sont nettes', () => {
+  const M = 60e3, S = Date.parse('2027-02-03T12:36Z'), E = S + 275 * M, at = (m, more) => calc.phaseOf({ now: S + m * M, start: S, stop: E, ...more });
+  assert.deepEqual([-300, -181, -180, -21, -20, -11, -10, -1, 0, 100, 262, 263, 274, 275].map((m) => at(m)), ['later', 'later', 'leave', 'leave', 'station', 'station', 'board', 'board', 'ride', 'ride', 'ride', 'arrive', 'arrive', 'done']);
+  assert.equal(at(-60, { km: 0.1 }), 'station'); assert.equal(at(-5, { km: 3 }), 'leave', 'encore loin : on ne dit pas « au départ »'); assert.equal(at(-300, { km: 0.1 }), 'later'); assert.equal(at(-5, { off: true }), 'off'); assert.equal(at(50, { off: true }), 'off');
+  const swaps = [{ arr: S + 80 * M, dep: S + 95 * M }]; assert.deepEqual([67, 68, 80, 94, 95, 264].map((m) => at(m, { swaps })), ['ride', 'swap', 'swap', 'swap', 'ride', 'arrive']);
+  assert.equal(at(97, { swaps: [{ arr: S + 100 * M, dep: S + 95 * M }] }), 'swap', 'correspondance manquée : on reste au changement');
+  const order = ['later', 'leave', 'station', 'board', 'ride', 'arrive', 'done'];
+  check(fc.property(fc.integer({ min: -2000, max: 400 }), fc.integer({ min: 0, max: 300 }), (m, d) => order.indexOf(at(m)) <= order.indexOf(at(m + d))));
+});
+test('confirmation collée : voiture et place retrouvées, dans l’ordre des personnes', () => {
+  const r = (s) => calc.readSeats(s).map((x) => `${x.coach}/${x.seat}`);
+  assert.deepEqual(r('Coach C, Seat 24'), ['C/24']); assert.deepEqual(r('Coach C Seats 24 and 25'), ['C/24', 'C/25']); assert.deepEqual(r('Coach: K\nSeat: 12A\nCoach: K\nSeat: 13A'), ['K/12A', 'K/13A']);
+  assert.deepEqual(r('Voiture 11, place 47'), ['11/47']); assert.deepEqual(r('Voiture 11, places 47 et 48'), ['11/47', '11/48']); assert.deepEqual(r('Wagen 7, Plätze 32, 34'), ['7/32', '7/34']); assert.deepEqual(r('Carrozza 3 Posto 5D'), ['3/5D']);
+  assert.deepEqual(r('London Euston (EUS)\nFirst Class Coach: K\nSeat(s): 16 (Table, Window, Near Luggage, Forward)\n17 (Table, Aisle, Near Luggage, Forward)'), ['K/16', 'K/17']);
+  assert.deepEqual(r('Seat 24, Coach C'), ['C/24']); assert.deepEqual(r('Carlisle 12:36, 2 adults, Preston 13:47'), []); assert.deepEqual(r(''), []);
+});
+test('place hors ČD : aucun rappel d’annulation', () => { const item = { id: 'a', start: '2027-02-04T12:00+00:00', stop: '2027-02-04T14:00+00:00', res: [{ id: 'r', role: 'seat', leg: 0, train: 'Avanti', start: '2027-02-04T12:00+00:00', free: false }] }; assert.deepEqual(resNotes(item, { cancelled: true }, Date.parse('2027-02-04T10:00Z')), []); });
 test('écran britannique : retard, minuit, suppression, classes', () => {
   const B = (o) => britishRow({ trainServices: [{ std: '23:58', etd: 'On time', ...o }] }, '23:58');
   assert.equal(B().depDelay, 0); assert.equal(B({ etd: '00:07' }).depDelay, 9); assert.equal(B({ etd: 'Delayed' }).depDelay, null); assert.equal(B({ etd: 'Cancelled' }).cancelled, true); assert.equal(B({ length: 6 }).count, 6); assert.equal(B().count, null);
@@ -82,8 +118,8 @@ test('dépenses : le groupement ne perd rien, et la somme des groupes fait le to
   const g = calc.costGroups(l, t, '2026-12-08'); assert.equal(g.flatMap((x) => x.list).length, l.length); assert.equal(new Set(g.map((x) => x.key)).size, g.length);
   assert.equal(g.reduce((n, x) => n + calc.cents(x.sum), 0), calc.cents(calc.shares(l, 'partner').total)); const d = g.map((x) => x.key).filter((k) => k.length === 10); assert.deepEqual(d, [...d].sort().reverse());
 })));
-test('cours : corriger une dépense garde son cours, un montant débité saisi à la main prime', () => check(fc.property(cost, fc.integer({ min: 1, max: 1e6 }), fc.integer({ min: 1, max: 1e6 }), (c, a, b) => {
-  const old = { amount: a / 100, currency: 'GBP', day: '2026-12-08', chf: c.chf, fixed: 0 }, next = { ...old, chf: undefined, fixed: false };
+test('cours : corriger une dépense garde son cours, un montant débité saisi à la main prime', () => check(fc.property(cost, fc.integer({ min: 1, max: 1e6 }), fc.integer({ min: 1, max: 1e6 }), (x, a, b) => {
+  const c = { chf: Math.abs(x.chf) || 1 }, old = { amount: a / 100, currency: 'GBP', day: '2027-02-08', chf: c.chf, fixed: 0 }, next = { ...old, chf: undefined, fixed: false };
   assert.equal(calc.keptChf(next, old), old.chf); close(calc.keptChf({ ...next, amount: b / 100 }, old), (b * old.chf) / a, 0.0051 + 1e-9 * b * old.chf / a);
   assert.equal(calc.keptChf({ ...next, day: '2026-12-09' }, old), null); assert.equal(calc.keptChf({ ...next, currency: 'EUR' }, old), null); assert.equal(calc.keptChf(next, { ...old, fixed: 1 }), null);
   assert.equal(calc.keptChf({ ...next, chf: b / 100, fixed: true }, old), b / 100); assert.equal(calc.keptChf({ ...next, currency: 'CHF' }, old), a / 100);
@@ -569,4 +605,102 @@ test('Suède : ordre des voitures lu tel qu’annoncé, jamais deviné', async (
   const { swedishOrder } = await import('../src/pays.js'), l = { start: '2027-02-03T09:17+01:00' }, d = (...t) => ({ RESPONSE: { RESULT: [{ TrainAnnouncement: [{ ActivityType: 'Avgang', AdvertisedTimeAtLocation: '2027-02-03T09:17:00.000+01:00', TrainComposition: t.map((Description) => ({ Description })) }] }] } });
   assert.deepEqual(swedishOrder(d('Vagnsordning Lok-6-5-4'), l).map((c) => c.n || c.t), ['locomotive', '6', '5', '4']); assert.deepEqual(swedishOrder(d('Långt tåg.', 'Vagnsordning 3-2-1'), l).map((c) => c.n), ['3', '2', '1']);
   assert.deepEqual(swedishOrder(d('Långt tåg.'), l), []); assert.deepEqual(swedishOrder({}, l), []);
+});
+
+test('Lieux : « New Castle » trouve la gare de Newcastle', () => {
+  const x = (name, o) => ({ name, lat: 54, lon: -1, country: 'GB', areas: [{ name: o.area, default: true }], ...o });
+  const got = placeList([x('New Castle', { category: 'castle_14', area: 'Monmouthshire' }), x('Newcastle', { type: 'STOP', id: 'gb_N', modes: ['LONG_DISTANCE'], area: 'Newcastle upon Tyne' })], 'New Castle');
+  assert.equal(got[0].id, 'gb_N');
+});
+
+test('Cours : celui du jour n’est pas figé, la BCE ne l’a peut-être pas encore publié', async () => {
+  const kept = new Map(), real = globalThis.fetch;
+  const env = { DB: { prepare: (q) => ({ bind: (k, v) => ({ first: async () => (kept.has(k) ? { v: kept.get(k) } : null), run: async () => { kept.set(k, v); } }) }) } };
+  globalThis.fetch = async (url) => (String(url).includes('frankfurter') ? Response.json({ rates: { CHF: 1.1 } }) : new Response('', { status: 500 }));
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    await rates(env, today);
+    assert.ok(!kept.has(`fx:GBP:${today}`));
+    await rates(env, '2026-01-05');
+    assert.equal(kept.get('fx:GBP:2026-01-05'), '1.1');
+  } finally { globalThis.fetch = real; }
+});
+
+test('Heure de recherche : lue à l’heure du lieu de départ, changements d’heure compris', async () => {
+  const { instant, zoneOf } = await import('../public/calc.js');
+  const at = (w, z) => instant(w, z).toISOString().slice(0, 16);
+  assert.equal(at('2027-02-03T08:00', zoneOf('GB')), '2027-02-03T08:00');
+  assert.equal(at('2027-02-03T08:00', zoneOf('CH')), '2027-02-03T07:00');
+  assert.equal(at('2027-07-01T08:00', zoneOf('GB')), '2027-07-01T07:00');
+  assert.equal(at('2027-03-28T03:30', zoneOf('CH')), '2027-03-28T01:30');
+  assert.equal(at('2027-10-31T04:00', zoneOf('FR')), '2027-10-31T03:00');
+  assert.equal(zoneOf(null), null);
+});
+
+test('Étape en double : gardée une fois, et un train n’est pas sa propre correspondance', async () => {
+  const { unique, follows } = await import('../public/calc.js');
+  const a = { id: 'x1', type: 'train', start: '2027-02-09T16:02+00:00', stop: '2027-02-09T17:27+00:00' };
+  assert.equal(unique([a, { ...a }]).length, 1);
+  assert.equal(follows(a, { ...a }), false);
+  assert.equal(follows(a, { ...a, id: 'x2', start: '2027-02-09T17:40+00:00' }), true);
+  assert.equal(follows(a, { id: 'h', type: 'hotel', start: '2027-02-09T18:00+00:00' }), false);
+});
+
+test('Même train sous deux identifiants ou étape validée deux fois : gardé une fois', async () => {
+  const { unique } = await import('../public/calc.js');
+  const a = { id: 't4', type: 'train', day: '2027-02-10', title: 'A', from: 'Stirling', to: 'Perth', start: '07:50', stop: '11:30' };
+  assert.deepEqual(unique([a, { ...a, id: 'x1', title: 'B' }]).map((i) => i.id), ['t4']);
+  assert.equal(unique([a, { ...a, id: 'x2', start: '11:40', stop: '15:34' }]).length, 2);
+  const p = { id: 'x3', type: 'plan', day: '2027-02-10', title: 'Repas' };
+  assert.equal(unique([p, { ...p, id: 'x4' }]).length, 1);
+  assert.equal(unique([p, { ...p, id: 'x5', title: 'Musée' }]).length, 2);
+  assert.equal(unique([p, { ...p, title: 'Dîner' }])[0].title, 'Dîner');
+});
+
+
+
+// ---- Allemagne : lecture de l'API Timetables de Deutsche Bahn, sur des réponses inventées au vrai format
+const DE = { a: [50.1071, 8.6638], b: [52.5256, 13.3695], line: 'ICE 692', start: '2027-03-10T10:14:00+01:00', stop: '2027-03-10T14:26:00+01:00' };
+const DE_PLAN = { 8000105: `<timetable station="Frankfurt(Main)Hbf"><s id="-77-2703100850-5"><tl f="F" t="p" o="80" c="ICE" n="692"/><ar pt="2703101010" pp="7"/><dp pt="2703101014" pp="7" ppth="Fulda|Berlin Hbf"/></s><s id="12-2703101014-1"><tl c="RE" n="4512"/><dp pt="2703101014" pp="3" l="50"/></s></timetable>`,
+  8011160: `<timetable/>`, 8098160: `<timetable station="Berlin Hbf (tief)"><s id="-77-2703100850-11"><tl c="ICE" n="692"/><ar pt="2703101426" pp="2"/></s></timetable>` };
+const DE_NOW = { 8000105: `<timetable><s id="-77-2703100850-5" eva="8000105"><m id="r1" t="h"/><dp ct="2703101031" cp="9"><m id="r2" t="d" c="38"/></dp></s><s id="12-2703101014-1"><dp cs="c" clt="2703100900"/></s></timetable>`, 8098160: `<timetable><s id="-77-2703100850-11"><ar ct="2703101441"/></s></timetable>` };
+const withGermany = async (fn, over) => {
+  const g = await import('../src/allemagne.js'), was = globalThis.fetch, asked = []; g.setGerman('clientclientclient1:secretsecretsecret1');
+  globalThis.fetch = async (url, init) => { asked.push([String(url), init]); if (over) return over(url); const [, kind, eva] = String(url).match(/\/(plan|fchg)\/(\d+)/); const t = (kind === 'plan' ? DE_PLAN : DE_NOW)[eva]; return new Response(t || '', { status: t ? 200 : 404 }); };
+  try { return await fn(g, asked); } finally { globalThis.fetch = was; g.setGerman(''); }
+};
+test('Allemagne : gare la plus proche, quais souterrains compris, rien ailleurs', async () => {
+  const { germanStation } = await import('../src/allemagne.js');
+  assert.deepEqual(germanStation(DE.b), ['8011160', '8098160']); assert.equal(germanStation([50.943, 6.9587])[0], '8000207');
+  for (const p of [[46.5168, 6.6291], [48.8768, 2.3592], [51.5308, -0.1260], [47.5476, 7.5896], null]) assert.equal(germanStation(p), null);
+});
+test('Allemagne : heure de la gare, été comme hiver', async () => {
+  const { germanTime } = await import('../src/allemagne.js');
+  assert.equal(germanTime('2027-01-10T23:30:00Z'), '2701110030'); assert.equal(germanTime('2027-07-10T08:05:00Z'), '2707101005'); assert.equal(germanTime('2027-03-10T10:14:00+01:00'), '2703101014');
+});
+test('Allemagne : retard, changement de quai et arrivée au quai souterrain', () => withGermany(async (g, asked) => {
+  assert.deepEqual(await g.german(DE), { dep: 17, arr: 15, platform: '9', arrPlatform: '2', cancelled: false, db: true });
+  assert.match(asked[0][0], /\/plan\/8000105\/270310\/10$/); assert.equal(asked[0][1].headers['DB-Client-Id'], 'clientclientclient1'); assert.equal(asked[0][1].headers['DB-Api-Key'], 'secretsecretsecret1');
+}));
+test('Allemagne : ligne régionale, suppression, et bout étranger laissé à l’agrégateur', () => withGermany(async (g) => {
+  const r = await g.german({ ...DE, line: 'RE 50', b: [47.5476, 7.5896] });
+  assert.deepEqual(r, { dep: null, arr: null, platform: '3', arrPlatform: null, cancelled: true, db: true, part: true });
+  assert.deepEqual(g.fill({ dep: 4, arr: null, platform: '9', arrPlatform: null, cancelled: false, part: true }, { dep: 1, arr: 6, platform: '7', arrPlatform: '5', cancelled: false }), { dep: 4, arr: 6, platform: '9', arrPlatform: '5', cancelled: false });
+}));
+test('Allemagne : un autre train à la même minute n’est jamais pris pour le bon', () => withGermany(async (g) => {
+  assert.equal(await g.german({ ...DE, line: 'ICE 999', b: null }), null); assert.equal(await g.german({ ...DE, line: '', b: null }), null); assert.equal(await g.german({ ...DE, line: 'IC 692', b: null }), null);
+}));
+test('Allemagne : sans changement publié, le quai prévu et un retard inconnu', async () => {
+  const { readStops, readEvent } = await import('../src/allemagne.js'), [s] = readStops(DE_PLAN[8000105]);
+  assert.deepEqual(readEvent(s, 'dp', []), { late: null, platform: '7', cancelled: false });
+});
+test('Allemagne : les trains de correspondance cités dans un passage ne sont pas lus', async () => {
+  const { readStops } = await import('../src/allemagne.js');
+  const s = readStops('<timetable><s id="1-2703101014-2"><conn id="c" ts="1"><s id="9-9-9"><dp ct="2703101200"/></s></conn><ref><tl c="IC" n="1"/></ref><tl c="ICE" n="2"/><dp pt="2703101014"/></s></timetable>');
+  assert.equal(s.length, 1); assert.equal(s[0].tl.n, '2'); assert.equal(s[0].dp.pt, '2703101014'); assert.deepEqual(readStops(''), []);
+});
+test('Allemagne : clé refusée, service muet et quota', async () => {
+  await withGermany(async (g) => assert.equal(await g.germanOk('a:b'), false), () => new Response('', { status: 401 }));
+  await withGermany(async (g) => assert.equal(await g.germanOk('a:b'), null), () => new Response('', { status: 503 }));
+  await withGermany(async (g) => { assert.equal(g.germanKey('court', 'x'), null); let n = 0; for (let i = 0; i < 80; i++) n += await g.germanOk('a:b') ? 1 : 0; assert.ok(n <= 50, `${n} appels`); }, () => new Response('<timetable/>'));
 });

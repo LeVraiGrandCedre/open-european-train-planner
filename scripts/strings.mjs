@@ -1,7 +1,7 @@
 // Textes de l'interface repérés dans le code (français). Un modèle `Départ dans ${x} min` devient « Départ dans {0} min ».
 import { parse } from 'acorn';
 const FR = /[éèêàùûôîïçÉÈÀÊ’«»œ]/;
-export const looksFrench = (s) => /\s/.test(s.trim()) ? /[a-zA-ZÀ-ÿ]{2,}\s/.test(s) || FR.test(s) : FR.test(s) || /^[A-ZÀ-Ý][a-zà-ÿ]{2,}$/.test(s);
+export const looksFrench = (s) => /\s/.test(s.trim()) ? /[a-zA-ZÀ-ÿ]{2,},?\s/.test(s) || FR.test(s) : FR.test(s) || /^[A-ZÀ-Ý][a-zà-ÿ]{2,}$/.test(s);
 // Parcourt le code ; replace(clé, expressions) rend le nouveau texte source, ou null pour ne rien changer.
 export function rewrite(src, replace) {
   const ast = parse(src, { ecmaVersion: 'latest', sourceType: 'module' });

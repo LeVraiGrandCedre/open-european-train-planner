@@ -39,11 +39,15 @@ export function current(series, now) {
   const next = wet(s) ? null : series.slice(n + 1).find((x) => Date.parse(x.time) < now + 6 * 3600e3 && wet(x));
   return { t: Math.round(s.data.instant.details.air_temperature), sky: code(s), wet: wet(s), next: next?.time || null, wind: Math.round((s.data.instant.details.wind_speed || 0) * 3.6) };
 }
+// Les prochaines heures, une par une. Fonction pure.
+export function hourly(series, now, count = 24) {
+  return series.filter((s) => Date.parse(s.time) > now - 3600e3 && s.data.next_1_hours).slice(0, count).map((s) => ({ at: s.time, t: Math.round(s.data.instant.details.air_temperature), sky: s.data.next_1_hours.summary?.symbol_code?.replace(/_(day|night|polartwilight)$/, '') || null, rain: s.data.next_1_hours.details?.precipitation_amount || 0, wind: Math.round((s.data.instant.details.wind_speed || 0) * 3.6) }));
+}
 // À l'endroit où l'on est, à 10 km près : seule cette zone arrondie est envoyée. Une réponse sert une heure, à tout le monde.
 export async function skyAt(env, at, now = Date.now()) {
   const k = at.split(',').map((x) => Number(x).toFixed(1)).join(), id = `live:sky:${k}`, old = await getJson(env, id);
-  if (old && now - old.at < 60 * 60000) return old.data;
-  const data = current(await met(k.split(',')), now);
+  if (old?.data.hours && now - old.at < 60 * 60000) return old.data;
+  const p = k.split(',').map(Number), series = await met(p), data = { ...current(series, now), hours: hourly(series, now), days: daily(series, zoneOf(p)) };
   await setKv(env, id, JSON.stringify({ at: now, data }));
   return data;
 }
