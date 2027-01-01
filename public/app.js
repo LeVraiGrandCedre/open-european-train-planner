@@ -2734,9 +2734,12 @@ function passSetting() {
     h('div', { class: 'acts' }, h('a', { class: 'btn line', href: 'shortcuts://create-shortcut' }, 'Créer le raccourci'), h('button', { class: 'primary', onclick: done('raccourci') }, 'C’est fait')),
     h('div', { class: 'menu' }, h('a', { href: 'https://apps.apple.com/app/id579547877', target: '_blank', rel: 'noopener noreferrer', onclick: done('store') }, h('span', {}, 'Passer par l’App Store'), icon('out'))));
 }
+// AGPL : chaque personne qui utilise l'app doit pouvoir en lire le code. Version modifiée : mettre ici l'adresse de la tienne.
+const SOURCE = 'https://github.com/LeVraiGrandCedre/open-european-train-planner';
+const sourceLink = () => h('p', { class: 'said note' }, `Version ${VERSION} · `, h('a', { href: SOURCE, target: '_blank', rel: 'noopener noreferrer' }, 'Code source'), ' (AGPL-3.0)');
 async function account() {
   const boss = PAIR.includes(me.who), note = h('small', {}, { on: 'Activées', ask: 'Activer', install: 'Activer', denied: 'Bloquées', none: 'Indisponibles' }[pushState()]), out = h('button', { class: 'danger', onclick: logout }, 'Se déconnecter');
-  if (me.guest) return sheet(me.name, h('p', { class: 'said' }, `Pour ajouter tes trajets, demande un code à ${NAMES[PAIR[0]]}.`), h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: unlockForm }, 'Entrer mon code')), h('div', { class: 'menu' }, out));
+  if (me.guest) return sheet(me.name, h('p', { class: 'said' }, `Pour ajouter tes trajets, demande un code à ${NAMES[PAIR[0]]}.`), h('div', { class: 'acts' }, h('button', { class: 'primary', onclick: unlockForm }, 'Entrer mon code')), h('div', { class: 'menu' }, out), sourceLink());
   sheet(me.name, h('div', { class: 'menu' },
     h('button', { onclick: () => { if (pushState() === 'on') register(true).catch((e) => alert(e.message)); else enablePush().then(() => { note.textContent = pushState() === 'on' ? 'Activées' : 'Activer'; }); } }, h('span', {}, 'Notifications'), note),
     h('button', { onclick: (e) => { store('tp-plans', apple() ? 'google' : 'apple'); e.currentTarget.querySelector('small').textContent = apple() ? 'Plans' : 'Google Maps'; } }, h('span', {}, 'Ouvrir les adresses avec'), h('small', {}, apple() ? 'Plans' : 'Google Maps')),
@@ -2747,7 +2750,7 @@ async function account() {
     act('person', 'Personnes et invitations', { onclick: people }),
     act('speed', 'Services de données', { onclick: servicesSheet }),
     act('plus', 'Importer un zip', { onclick: async () => { if (tid !== 'main') { back(); await openTrip('main'); } pickZip(); } })),
-  h('div', { class: 'menu' }, out), h('p', { class: 'said note' }, `Version ${VERSION}`));
+  h('div', { class: 'menu' }, out), sourceLink());
 }
 // Clés des sources de trains et limites d'appels : rarement utiles, donc à part.
 function servicesSheet() {

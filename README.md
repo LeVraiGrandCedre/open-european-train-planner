@@ -145,4 +145,4 @@ Les données publiques peuvent être en retard ou fausses : **les annonces en ga
 
 ## License
 
-[MIT](LICENSE) for the code. The high-speed line data and the station maps come from OpenStreetMap and are under the ODbL. See [THIRD_PARTY.md](THIRD_PARTY.md).
+Copyright © 2026-2027 [LeVraiGrandCedre](https://github.com/LeVraiGrandCedre). Code under the [GNU Affero General Public License v3.0](LICENSE) since version 6.0 (versions up to 5.9 were MIT). You can use, change and host it. If you offer a modified version to others, even only online, you must give them its source code: point `SOURCE` in `public/app.js` to it. The high-speed line data and the station maps come from OpenStreetMap and are under the ODbL. See [THIRD_PARTY.md](THIRD_PARTY.md).

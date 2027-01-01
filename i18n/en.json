@@ -1188,5 +1188,6 @@
  "Notifications, code": "Notifications, code",
  "Crée un compte gratuit sur DB API Marketplace.": "Create a free account on DB API Marketplace.",
  "Crée une application, puis abonne-la à « Timetables ».": "Create an application, then subscribe it to “Timetables”.",
- "Copie son Client ID et sa clé API.": "Copy its Client ID and API key."
+ "Copie son Client ID et sa clé API.": "Copy its Client ID and API key.",
+ "Code source": "Source code"
 }
